@@ -69,7 +69,7 @@ Please check your network connection and try again.
 $wingetSourceErr | Set-Content -Path (Join-Path $fixtureDir 'winget-source-err.txt') -Encoding UTF8
 
 # Use module import + dot-source internal functions for tests
-# Ensure Pester is loaded first for Should assertions
+# Use $PSScriptRoot to calculate repo root at runtime (works in CI)
 $moduleImport = @'
 Import-Module Pester -MinimumVersion 6.0 -Force -ErrorAction SilentlyContinue
 $repoRoot = Split-Path $PSScriptRoot -Parent
@@ -77,10 +77,11 @@ Import-Module (Join-Path $repoRoot "win11-cve-audit.psd1") -Force -ErrorAction S
 # Dot-source internal functions needed by tests
 . (Join-Path $repoRoot "functions\6.Get-WingetUpdate.ps1")
 . (Join-Path $repoRoot "functions\3.Get-KevVulnerabilityStatus.ps1")
+
 '@
 
 # --- Generate Verify-P01.Tests.ps1 test file ---
-$verifyP01 = $moduleImport + @'
+$verifyP01 = $moduleImport + "`n" + @'
 Describe "ConvertFrom-WingetUpgradeOutput" {
     It "Distinguishes a successful zero-update scan" {
         $output = @(
