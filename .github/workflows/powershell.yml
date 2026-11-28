@@ -152,6 +152,12 @@ jobs:
         run: |
           Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction SilentlyContinue
           Import-Module Pester -MinimumVersion 6.0 -Force -ErrorAction SilentlyContinue
+
+          # Import module and dot-source internal functions before running tests
+          Import-Module ./win11-cve-audit.psd1 -Force -ErrorAction Stop
+          . ./functions/6.Get-WingetUpdate.ps1
+          . ./functions/3.Get-KevVulnerabilityStatus.ps1
+
           $totalPassed = 0
           $totalFailed = 0
           $totalCount = 0
