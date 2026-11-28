@@ -187,7 +187,8 @@ jobs:
         run: |
           # Import the module and generate a report to verify end-to-end flow works
           Import-Module ./win11-cve-audit.psd1 -Force -ErrorAction Stop
-          $report = New-AuditReport -OutputPath (Join-Path $env:TEMP 'integration-audit-report.md') -ErrorAction Stop
+          $reportPath = Join-Path $env:RUNNER_TEMP 'integration-audit-report.md'
+          $report = New-AuditReport -OutputPath $reportPath -ErrorAction Stop
           Write-Host "Report generated successfully"
           Write-Host "Report length: $($report.Length) characters"
           # Verify the report contains all required sections
@@ -219,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: security-audit-report
-          path: $(Join-Path $env:TEMP 'integration-audit-report.md')
+          path: ${{ runner.temp }}/integration-audit-report.md
           retention-days: 7
 
       
