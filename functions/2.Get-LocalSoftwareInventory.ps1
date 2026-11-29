@@ -127,27 +127,34 @@ function Get-LocalSoftwareInventory {
     }
 
     # --- Deduplicate by (Id, Scope, Architecture) - preserve first occurrence ---
+    # NOTE: Only deduplicate when Id is present; never fall back to Name
     $seen = @{}
     $deduped = foreach ($r in $results) {
-        $idPart = if ($null -ne $r.Id -and $r.Id -ne '') { $r.Id } else { $r.Name }
-        $key = $idPart + '|' + $r.Scope + '|' + $r.Architecture
-        if (-not $seen.ContainsKey($key)) {
-            $seen[$key] = $true
+        if ($null -eq $r.Id -or $r.Id -eq '') {
+            # No Id available - cannot safely deduplicate, include as-is
             $r
+        } else {
+            $key = $r.Id + '|' + $r.Scope + '|' + $r.Architecture
+            if (-not $seen.ContainsKey($key)) {
+                $seen[$key] = $true
+                $r
+            }
         }
     }
 
-    # Compute coverage metadata
-    $sources = @{}
+    # Compute coverage metadata (track all attempted sources, not just successful ones)
+    $attemptedSources = @('Registry', 'winget', 'MSIX/AppX')
+    $successfulSources = @{}
     foreach ($r in $deduped) {
-        $sources[$r.Source] = $true
+        $successfulSources[$r.Source] = $true
     }
     $coverage = @{
-        TotalCount     = $deduped.Count
-        Sources        = $sources.Keys
-        RegistryCount  = ($deduped | Where-Object Source -eq 'Registry').Count
-        WingetCount    = ($deduped | Where-Object Source -eq 'winget').Count
-        MSIXCount      = ($deduped | Where-Object Source -eq 'MSIX/AppX').Count
+        TotalCount       = $deduped.Count
+        AttemptedSources = $attemptedSources
+        SuccessfulSources = $successfulSources.Keys
+        RegistryCount    = ($deduped | Where-Object Source -eq 'Registry').Count
+        WingetCount      = ($deduped | Where-Object Source -eq 'winget').Count
+        MSIXCount        = ($deduped | Where-Object Source -eq 'MSIX/AppX').Count
     }
 
     # Return structured object with inventory array and coverage metadata

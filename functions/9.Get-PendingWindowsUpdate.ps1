@@ -115,7 +115,16 @@ function Get-PendingWindowsUpdate {
             Write-Verbose "Failed to check registry for pending reboot: $($_.Exception.Message)"
         }
 
-        if ($updates.Count -gt 0) {
+        # Check search result code before interpreting results
+        # ResultCode: 2 = Succeeded, 3 = Succeeded with errors, 4 = Failed, 5 = Cancelled
+        $searchSucceeded = $searchResult.ResultCode -eq 2
+
+        if (-not $searchSucceeded) {
+            $status = 'ERROR'
+            $severity = 'Medium'
+            $summary = 'Windows Update scan failed or was incomplete'
+            $reason = "IUpdateSearcher search failed with ResultCode $($searchResult.ResultCode). Criteria: $criteria"
+        } elseif ($updates.Count -gt 0) {
             $status = 'AFFECTED'
             $severity = 'Medium'
             $summary = "$($updates.Count) applicable Windows Update(s) pending installation"

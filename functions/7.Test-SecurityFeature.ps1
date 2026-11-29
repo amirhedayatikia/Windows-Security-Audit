@@ -276,20 +276,22 @@ function Test-SecurityFeature {
                     $confidence = "High"
                     $errorOut = $null
                 } else {
-                    $status = "NOT APPLICABLE"
-                    $severity = "Informational"
-                    $summary = "Secure Boot not supported on this firmware"
+                    # CmdletInvocationException but not access denied - treat as ERROR
+                    $status = "ERROR"
+                    $severity = "Medium"
+                    $summary = "Unable to query Secure Boot status"
                     $reason = "Confirm-SecureBootUEFI failed: $errMsg"
-                    $confidence = "High"
-                    $errorOut = if ($status -eq "ERROR") { $errMsg } else { $null }
+                    $confidence = "N/A"
+                    $errorOut = $errMsg
                 }
             } else {
-                $status = "NOT APPLICABLE"
-                $severity = "Informational"
-                $summary = "Secure Boot not supported on this firmware"
+                # Other exceptions (not access denied) - treat as ERROR, not NOT APPLICABLE
+                $status = "ERROR"
+                $severity = "Medium"
+                $summary = "Unable to query Secure Boot status"
                 $reason = "Confirm-SecureBootUEFI failed: $errMsg"
-                $confidence = "High"
-                $errorOut = $null
+                $confidence = "N/A"
+                $errorOut = $errMsg
             }
             $results += [PSCustomObject]@{
                 CheckId    = "SEC-SB-001"
@@ -327,20 +329,20 @@ function Test-SecurityFeature {
     } else {
         try {
             $tpm = Get-Tpm -ErrorAction Stop
-            # Get TPM spec version from Win32_Tpm CIM class (more authoritative than
-            # ManufacturerVersionFull20 which is the manufacturer-specific version)
+            # Get TPM spec version from Win32_Tpm CIM class (authoritative source).
+            # ManufacturerVersionFull20 is the manufacturer-specific version, NOT the TPM spec version.
             $specVersion = $null
-            $tpmSpecSource = 'ManufacturerVersionFull20'
+            $tpmSpecSource = 'Unknown'
             try {
                 $cimTpm = Get-CimInstance Win32_Tpm -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($cimTpm -and $null -ne $cimTpm.SpecVersion) {
                     $specVersion = [string]$cimTpm.SpecVersion
                     $tpmSpecSource = 'Win32_Tpm.SpecVersion'
                 } else {
-                    $specVersion = if ($null -ne $tpm.ManufacturerVersionFull20) { [string]$tpm.ManufacturerVersionFull20 } else { 'Unknown' }
+                    $specVersion = 'Unknown'
                 }
             } catch {
-                $specVersion = if ($null -ne $tpm.ManufacturerVersionFull20) { [string]$tpm.ManufacturerVersionFull20 } else { 'Unknown' }
+                $specVersion = 'Unknown'
             }
 
             $items = @([PSCustomObject]@{
@@ -421,6 +423,23 @@ function Test-SecurityFeature {
     # --- 4. Windows Defender ---
     try {
         $defender = Get-MpComputerStatus -ErrorAction Stop
+
+        # Check for third-party antivirus via registered AV products
+        $thirdPartyAv = $false
+        try {
+            $avProducts = Get-CimInstance -Namespace "root\SecurityCenter2" -ClassName AntiVirusProduct -ErrorAction SilentlyContinue
+            if ($avProducts -and @($avProducts).Count -gt 0) {
+                foreach ($av in $avProducts) {
+                    if ($av.productName -and $av.productName -notmatch 'Windows Defender|Microsoft Defender') {
+                        $thirdPartyAv = $true
+                        break
+                    }
+                }
+            }
+        } catch {
+            Write-Verbose "Could not query SecurityCenter2 for AV products: $($_.Exception.Message)"
+        }
+
         $items = @([PSCustomObject]@{
             AntivirusEnabled         = $defender.AntivirusEnabled
             RealTimeProtectionEnabled= $defender.RealTimeProtectionEnabled
@@ -434,8 +453,25 @@ function Test-SecurityFeature {
             AntivirusSignatureLastUpdated = $defender.AntivirusSignatureLastUpdated
             AntispywareSignatureVersion = $defender.AntispywareSignatureVersion
             AntispywareSignatureLastUpdated = $defender.AntispywareSignatureLastUpdated
+            ThirdPartyAntivirusDetected = $thirdPartyAv
         })
-        if ($defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled) {
+        if ($thirdPartyAv) {
+            # Third-party AV detected - Defender may be in passive mode, which is expected
+            $results += [PSCustomObject]@{
+                CheckId    = "SEC-WD-001"
+                Name       = "Windows Defender"
+                Status     = "PASS"
+                Severity   = "Informational"
+                Summary    = "Third-party antivirus detected; Windows Defender in passive/expected state"
+                Reason     = "Third-party antivirus product detected: Windows Defender passive mode is expected"
+                Evidence   = @("ThirdPartyAntivirusDetected: $true", "AntivirusEnabled: $($defender.AntivirusEnabled)", "RealTimeProtection: $($defender.RealTimeProtectionEnabled)")
+                Source     = "Get-MpComputerStatus + SecurityCenter2"
+                Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                Confidence = "High"
+                Items      = $items
+                Error      = $null
+            }
+        } elseif ($defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled) {
             $results += [PSCustomObject]@{
                 CheckId    = "SEC-WD-001"
                 Name       = "Windows Defender"
@@ -471,8 +507,8 @@ function Test-SecurityFeature {
                 Name       = "Windows Defender"
                 Status     = "FAIL"
                 Severity   = "High"
-                Summary    = "Windows Defender Antivirus is disabled"
-                Reason     = "AntivirusEnabled=False"
+                Summary    = "Windows Defender Antivirus is disabled and no third-party AV detected"
+                Reason     = "AntivirusEnabled=False and no third-party AV detected"
                 Evidence   = @("AntivirusEnabled: $($defender.AntivirusEnabled)")
                 Source     = "Get-MpComputerStatus"
                 Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
@@ -501,7 +537,15 @@ function Test-SecurityFeature {
     # --- 5. Windows Firewall ---
     try {
         # Get effective (active store) firewall profiles - reflects the policy actually in force
-        $fwProfiles = Get-NetFirewallProfile -PolicyStoreSource ActiveStore -ErrorAction Stop
+        # PolicyStoreSource parameter may not be available on older PowerShell/Windows versions
+        $fwProfiles = @()
+        try {
+            $fwProfiles = Get-NetFirewallProfile -PolicyStoreSource ActiveStore -ErrorAction Stop
+        } catch {
+            # Fallback to default behavior if PolicyStoreSource not supported
+            Write-Verbose "PolicyStoreSource ActiveStore not supported, using default store"
+            $fwProfiles = Get-NetFirewallProfile -ErrorAction Stop
+        }
 
         # Get active network connections to determine which firewall profile applies
         $netProfiles = @()

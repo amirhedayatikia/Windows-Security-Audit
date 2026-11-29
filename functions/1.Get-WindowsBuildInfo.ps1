@@ -14,13 +14,14 @@ function Get-WindowsBuildInfo {
         $ubr = $null
         if ($null -ne $ubrRaw -and $ubrRaw -ne '') {
             $ubr = [int]$ubrRaw
+        } else {
+            throw "Windows UBR is required for vulnerability matching; no UBR was retrieved"
         }
 
-        # Get edition
+        # Get edition from OS Caption (more reliable than OSProductSuite bitmask)
         $edition = $null
         try {
-            $osEdition = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-            $edition = $osEdition.OSProductSuite
+            $edition = $os.Caption
         } catch {
             Write-Warning "Unable to retrieve Windows edition: $($_.Exception.Message)"
         }
@@ -42,11 +43,22 @@ function Get-WindowsBuildInfo {
             Write-Warning "Unable to retrieve processor architecture: $($_.Exception.Message)"
         }
 
+        # Get release channel
+        $channel = "Release"
+        try {
+            $channelInfo = Get-ReleaseChannelStatus -ErrorAction SilentlyContinue
+            if ($channelInfo -and $channelInfo.Channel) {
+                $channel = $channelInfo.Channel
+            }
+        } catch {
+            Write-Warning "Unable to retrieve release channel: $($_.Exception.Message)"
+        }
+
         [PSCustomObject]@{
             BuildNumber   = $os.BuildNumber
             UBR           = $ubr
             FullVersion   = "10.0.$($os.BuildNumber).$ubrRaw"
-            Channel       = "Release"  # Would need more detection for Dev/Insider
+            Channel       = $channel
             InstallDate   = $os.InstallDate
             LastBoot      = $os.LastBootUpTime
             OSCaption     = $os.Caption

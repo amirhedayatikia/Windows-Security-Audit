@@ -44,19 +44,11 @@ function Get-AppCveStatus {
     $now     = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
     $source  = "NVD API v2.0 + CPE mapping"
 
-    # --- Step 1: Resolve vendor/product from parameters or WinGet ID ---
-    if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Product)) {
-        # Try to map from WinGet-style package ID (e.g., "Microsoft.Edge" -> vendor=microsoft, product=edge)
-        $wingetId = $Name
-        if ($wingetId -match '\.(.+)') {
-            $vendorGuess = $wingetId -replace '\..*$', ''
-            $productGuess = $matches[1]
-            if ([string]::IsNullOrWhiteSpace($Vendor)) { $Vendor = $vendorGuess }
-            if ([string]::IsNullOrWhiteSpace($Product)) { $Product = $productGuess }
-        }
-    }
-
-    # If still missing vendor/product, we cannot reliably map to CPE -> NOT ASSESSED
+    # --- Step 1: Validate vendor/product parameters ---
+    # Vendor and Product must be explicitly provided. We do NOT guess from WinGet ID
+    # because WinGet package IDs (e.g., "Microsoft.Edge") do not reliably map to
+    # NVD CPE vendor/product names (e.g., vendor might be "microsoft_corporation"
+    # not "microsoft", product might be "edge" or "edge_browser").
     if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Product)) {
         return [PSCustomObject]@{
             CheckId    = $checkId
@@ -68,8 +60,10 @@ function Get-AppCveStatus {
             Status     = "NOT ASSESSED"
             Severity   = "Informational"
             Summary    = "Application CVE correlation not assessed - vendor/product mapping unavailable"
-            Reason     = "Cannot determine CPE vendor/product for '$Name'. Provide Vendor and Product parameters, or ensure the WinGet package ID encodes them (e.g., 'Microsoft.Edge')."
-            Evidence   = @("WinGet ID: $Name", "Vendor: $Vendor", "Product: $Product")
+            Reason     = "Cannot determine CPE vendor/product for '$Name'. Provide explicit Vendor and Product parameters (e.g., -Vendor 'microsoft_corporation' -Product 'edge'). WinGet package IDs do not reliably map to NVD CPE vendor/product names."
+            $vendorDisplay = if ([string]::IsNullOrWhiteSpace($Vendor)) { 'MISSING' } else { $Vendor }
+            $productDisplay = if ([string]::IsNullOrWhiteSpace($Product)) { 'MISSING' } else { $Product }
+            Evidence   = @("Name: $Name", "Vendor provided: $vendorDisplay", "Product provided: $productDisplay")
             Source     = $source
             Timestamp  = $now
             Confidence = "N/A"
