@@ -4,18 +4,23 @@ function New-AuditReport {
         Generates a comprehensive security audit report.
 
     .PARAMETER OutputPath
-        Path to save the markdown report (default: security-audit-report.md in current directory)
+        Path to save the report (default: security-audit-report.md in current directory)
 
     .PARAMETER LookbackMonths
         KEV lookback window in months, anchored at the audit start date (default: 12).
 
+    .PARAMETER Format
+        Output format: 'Markdown' (default) or 'JSON'. JSON follows schema win11-cve-audit-report-v1.
+
     .OUTPUTS
-        String containing the markdown report
+        String containing the report in the requested format
     #>
     [CmdletBinding(SupportsShouldProcess=$true)]
     param(
         [string]$OutputPath = (Join-Path $PWD "security-audit-report.md"),
-        [int]$LookbackMonths = 12
+        [int]$LookbackMonths = 12,
+        [ValidateSet('Markdown','JSON')]
+        [string]$Format = 'Markdown'
     )
 
     $auditDate = Get-Date
@@ -148,21 +153,90 @@ function New-AuditReport {
     }
     AddBlank
 
+    # --- Security Posture Scoring ---
+    AddSection "Security Posture Score"
+    AddLine "*Methodology: Transparent, evidence-based scoring. Unknown/incomplete checks reduce coverage but never increase score. Not a certified compliance result.*"
+    AddBlank
+
+    # Calculate coverage
+    $totalChecks = $features.Count
+    $completedChecks = @($features | Where-Object { $_.Status -notin @('ERROR','UNKNOWN','REQUIRES ELEVATION') }).Count
+    $coveragePct = if ($totalChecks -gt 0) { [math]::Round(($completedChecks / $totalChecks) * 100) } else { 0 }
+
+    # Base score starts at 100, deductions for findings
+    $baseScore = 100
+    $deductions = @{}
+
+    # Critical deductions
+    if ($counts.FAIL -gt 0) { $deductions['Failed security checks'] = $counts.FAIL * 15; $baseScore -= $counts.FAIL * 15 }
+    if ($counts.VULNERABLE -gt 0) { $deductions['Vulnerable KEV entries'] = $counts.VULNERABLE * 20; $baseScore -= $counts.VULNERABLE * 20 }
+    if ($counts.PendingWindowsUpdates -gt 0) { $deductions['Pending Windows Updates'] = [math]::Min($counts.PendingWindowsUpdates * 5, 30); $baseScore -= [math]::Min($counts.PendingWindowsUpdates * 5, 30) }
+    if ($counts.AvailableWingetUpdates -gt 0) { $deductions['Available winget updates'] = [math]::Min($counts.AvailableWingetUpdates * 3, 20); $baseScore -= [math]::Min($counts.AvailableWingetUpdates * 3, 20) }
+
+    # High/Medium deductions
+    if ($counts.ERROR -gt 0) { $deductions['Assessment errors'] = $counts.ERROR * 10; $baseScore -= $counts.ERROR * 10 }
+    if ($counts.UNKNOWN -gt 0) { $deductions['Unknown/Incomplete checks'] = $counts.UNKNOWN * 5; $baseScore -= $counts.UNKNOWN * 5 }
+    if ($counts['REQUIRES ELEVATION'] -gt 0) { $deductions['Requires elevation (incomplete)'] = $counts['REQUIRES ELEVATION'] * 8; $baseScore -= $counts['REQUIRES ELEVATION'] * 8 }
+
+    # Coverage penalty
+    if ($coveragePct -lt 100) { $coveragePenalty = [math]::Round((100 - $coveragePct) * 0.5); $deductions['Incomplete coverage'] = $coveragePenalty; $baseScore -= $coveragePenalty }
+
+    $finalScore = [math]::Max(0, $baseScore)
+
+    # Determine rating
+    $rating = if ($finalScore -ge 90) { 'A - Strong' } elseif ($finalScore -ge 75) { 'B - Good' } elseif ($finalScore -ge 60) { 'C - Fair' } elseif ($finalScore -ge 40) { 'D - Weak' } else { 'F - Critical' }
+
+    AddLine "| Metric | Value |"
+    AddLine "| ------ | ----- |"
+    AddLine "| **Security Posture Score** | **$finalScore / 100** |"
+    AddLine "| Rating | $rating |"
+    AddLine "| Assessment Coverage | $coveragePct% ($completedChecks/$totalChecks checks completed) |"
+    AddBlank
+
+    if ($deductions.Count -gt 0) {
+        AddLine "**Deductions:**"
+        AddLine "| Reason | Points |"
+        AddLine "| ------ | ----- |"
+        foreach ($reason in $deductions.Keys) {
+            AddLine "| $reason | -$($deductions[$reason]) |"
+        }
+        AddBlank
+    }
+
+    AddLine "**Methodology Notes:**"
+    AddLine "- Score starts at 100; deductions for findings (never increased by unknowns)"
+    AddLine "- Critical: Failed checks (-15), Vulnerable KEV (-20 each), Pending updates (-5 each, max -30)"
+    AddLine "- High: Errors (-10), Requires elevation (-8), Unknown checks (-5)"
+    AddLine "- Coverage penalty: 0.5 points per % below 100% completion"
+    AddLine "- Score floor: 0; ceiling: 100 (only with zero findings + full coverage)"
+    AddLine "- **Not a certified compliance result** - for prioritization guidance only"
+    AddLine "- Unknown/incomplete checks reduce coverage but never increase score"
+    AddLine "- A machine cannot receive a perfect score when critical checks could not be performed"
+    AddBlank
+
     # --- 1. System Information ---
     AddSection "1. System Information"
     if ($build) {
         $installDate = try { (Get-Date $build.InstallDate -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
         $lastBoot = try { (Get-Date $build.LastBoot -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
-        AddLine "| Property | Value |"
-        AddLine "| -------- | ----- |"
-        AddLine "| OS | $(Clean $build.OSCaption) |"
-        AddLine "| Build | $($build.BuildNumber) |"
-        AddLine "| UBR | $($build.UBR) |"
-        AddLine "| Full Version | $($build.FullVersion) |"
-        AddLine "| Install Date | $installDate |"
-        AddLine "| Last Boot | $lastBoot |"
-        AddLine "| Architecture | $($build.Architecture) |"
-        AddLine "| Edition | $($build.Edition) |"
+        $osLine = '| OS | {0} |' -f (Clean $build.OSCaption)
+        $buildLine = '| Build | {0} |' -f $build.BuildNumber
+        $ubrLine = '| UBR | {0} |' -f $build.UBR
+        $fullLine = '| Full Version | {0} |' -f $build.FullVersion
+        $installLine = '| Install Date | {0} |' -f $installDate
+        $bootLine = '| Last Boot | {0} |' -f $lastBoot
+        $archLine = '| Architecture | {0} |' -f $build.Architecture
+        $editionLine = '| Edition | {0} |' -f $build.Edition
+        AddLine '| Property | Value |'
+        AddLine '| -------- | ----- |'
+        AddLine $osLine
+        AddLine $buildLine
+        AddLine $ubrLine
+        AddLine $fullLine
+        AddLine $installLine
+        AddLine $bootLine
+        AddLine '| Architecture | {0} |' -f $build.Architecture
+        AddLine '| Edition | {0} |' -f $build.Edition
     } else {
         AddLine "*Unable to retrieve system information*"
     }
@@ -201,8 +275,10 @@ function New-AuditReport {
     # --- 3. Installed Applications ---
     AddSection "3. Installed Applications"
     if ($apps -and @($apps).Count -gt 0) {
-        AddLine "*Inventory coverage: $($coverage.TotalCount) applications from $($coverage.Sources -join ', ') (Registry: $($coverage.RegistryCount), winget: $($coverage.WingetCount), MSIX/AppX: $($coverage.MSIXCount))*"
-        AddLine "*Note: Current-user registry (HKCU) and current-user MSIX/AppX only; other user profiles not assessed. Deduplication by (Id, Scope, Architecture).*"
+        $covLine = "*Inventory coverage: $($coverage.TotalCount) applications from $($coverage.Sources -join ', ') (Registry: $($coverage.RegistryCount), winget: $($coverage.WingetCount), MSIX/AppX: $($coverage.MSIXCount))*"
+        $noteLine = '*Note: Current-user registry (HKCU) and current-user MSIX/AppX only; other user profiles not assessed. Deduplication by (Id, Scope, Architecture).*'
+        AddLine $covLine
+        AddLine $noteLine
         AddBlank
         $appRows = foreach ($a in $apps) {
             ,@((Clean $a.Name), ($(if ([string]::IsNullOrWhiteSpace([string]$a.Version)) { "N/A" } else { Clean $a.Version })), (Clean $a.Publisher), (Clean $a.Source), (Clean $a.Scope), (Clean $a.Architecture))
@@ -382,6 +458,248 @@ function New-AuditReport {
     AddLine "---"
     AddLine "*Report generated by win11-cve-audit PowerShell module v1.1.0. Read-only audit; no system changes were made.*"
     AddLine "*All assessments are evidence-based. UNKNOWN/ERROR/NOT ASSESSED results are never presented as clean verdicts.*"
+
+    $reportText = $report.ToString()
+
+    if ($Format -eq 'JSON') {
+        # Build JSON report object
+        $jsonReport = [PSCustomObject]@{
+            schemaVersion       = 'win11-cve-audit-report-v1'
+            toolVersion         = '1.2.0'
+            toolName            = 'win11-cve-audit'
+            auditMetadata       = [PSCustomObject]@{
+                auditDate           = $auditDate.ToString("o")
+                auditDurationMs     = 0
+                auditComplete       = $auditComplete
+                auditErrors         = @()
+            }
+            machineMetadata     = if ($build) { [PSCustomObject]@{
+                osCaption       = $build.OSCaption
+                buildNumber     = $build.BuildNumber
+                ubr             = $build.UBR
+                fullVersion     = $build.FullVersion
+                edition         = $build.Edition
+                architecture    = $build.Architecture
+                installDate     = if ($build.InstallDate) { (Get-Date $build.InstallDate).ToString("o") } else { $null }
+                lastBoot        = if ($build.LastBoot) { (Get-Date $build.LastBoot).ToString("o") } else { $null }
+            } } else { $null }
+            assessments         = [PSCustomObject]@{
+                securityFeatures    = if ($features) { $features | ForEach-Object {
+                    [PSCustomObject]@{
+                        checkId    = $_.CheckId
+                        name       = $_.Name
+                        status     = $_.Status
+                        severity   = $_.Severity
+                        confidence = $_.Confidence
+                        summary    = $_.Summary
+                        reason     = $_.Reason
+                        evidence   = $_.Evidence
+                        source     = $_.Source
+                        timestamp  = $_.Timestamp
+                        error      = $_.Error
+                        items      = $_.Items
+                    }
+                } } else { @() }
+                installedApplications = if ($inv) { [PSCustomObject]@{
+                    inventory = $apps | ForEach-Object { [PSCustomObject]@{
+                        name            = $_.Name
+                        version         = $_.Version
+                        publisher       = $_.Publisher
+                        source          = $_.Source
+                        scope           = $_.Scope
+                        architecture    = $_.Architecture
+                        id              = $_.Id
+                        installLocation = $_.InstallLocation
+                        installDate     = $_.InstallDate
+                    } }
+                    coverage = [PSCustomObject]@{
+                        totalCount    = $coverage.TotalCount
+                        sources       = $coverage.Sources
+                        registryCount = $coverage.RegistryCount
+                        wingetCount   = $coverage.WingetCount
+                        msixCount     = $coverage.MSIXCount
+                    }
+                } } else { $null }
+                kevCoverage = [PSCustomObject]@{
+                    windowStart    = $windowStart.ToString("o")
+                    windowEnd      = $auditDate.ToString("o")
+                    lookbackMonths = $LookbackMonths
+                    error          = $kevError
+                    summary        = [PSCustomObject]@{
+                        total       = $kevStatus.Count
+                        patched     = @($kevStatus | Where-Object Status -like 'PATCHED*').Count
+                        vulnerable  = @($kevStatus | Where-Object Status -like 'VULNERABLE*').Count
+                        notAffected = @($kevStatus | Where-Object Status -eq 'NOT AFFECTED').Count
+                        unknown     = @($kevStatus | Where-Object Status -eq 'UNKNOWN').Count
+                    }
+                    entries = if ($kevStatus) { $kevStatus | ForEach-Object {
+                        [PSCustomObject]@{
+                            cve                   = $_.CVE
+                            title                 = $_.Title
+                            dateAdded             = $_.DateAdded
+                            cvss                  = $_.CVSS
+                            severity              = $_.Severity
+                            vector                = $_.Vector
+                            ransomware            = $_.Ransomware
+                            dueDate               = $_.DueDate
+                            status                = $_.Status
+                            confidence            = $_.Confidence
+                            confidenceReason      = $_.ConfidenceReason
+                            fixedBuild            = $_.FixedBuild
+                            kb                    = $_.KB
+                            rebootRequired        = $_.RebootRequired
+                            installedUbr          = $_.InstalledUBR
+                            affectedProduct       = $_.AffectedProduct
+                            allAffectedProducts   = $_.AllAffectedProducts
+                            vulnerabilitySourceError = $_.VulnerabilitySourceError
+                            productsError            = $_.ProductsError
+                            auditDate              = $_.AuditDate
+                        }
+                    } } else { @() }
+                }
+                wingetUpdates = if ($updates) { [PSCustomObject]@{
+                    status     = $updates.Status
+                    items      = if ($updates.Items) { $updates.Items | ForEach-Object { [PSCustomObject]@{
+                        name              = $_.Name
+                        id                = $_.Id
+                        installedVersion  = $_.InstalledVersion
+                        availableVersion  = $_.AvailableVersion
+                        source            = $_.Source
+                    } } } else { @() }
+                    reason     = $updates.Reason
+                    error      = $updates.Error
+                    timestamp  = $updates.Timestamp
+                    confidence = $updates.Confidence
+                    source     = $updates.Source
+                } } else { $null }
+                pendingWindowsUpdates = if ($wu) { [PSCustomObject]@{
+                    status         = $wu.Status
+                    items          = if ($wu.Items) { $wu.Items | ForEach-Object { [PSCustomObject]@{
+                        title                  = $_.Title
+                        kb                     = $_.KB
+                        category               = $_.Category
+                        severity               = $_.Severity
+                        sizeMB                 = $_.SizeMB
+                        isHidden               = $_.IsHidden
+                        isMandatory            = $_.IsMandatory
+                        isUninstallable        = $_.IsUninstallable
+                        updateId               = $_.UpdateID
+                        lastDeploymentChangeTime = $_.LastDeploymentChangeTime
+                    } } } else { @() }
+                    reason         = $wu.Reason
+                    error          = $wu.Error
+                    timestamp      = $wu.Timestamp
+                    confidence     = $wu.Confidence
+                    source         = $wu.Source
+                    pendingReboot  = $wu.PendingReboot
+                    searchCriteria = $wu.SearchCriteria
+                    searchResultCode = $wu.SearchResultCode
+                } } else { $null }
+            }
+            executiveSummary    = [PSCustomObject]@{
+                counts = [PSCustomObject]@{
+                    PASS                    = $counts.PASS
+                    FAIL                    = $counts.FAIL
+                    ERROR                   = $counts.ERROR
+                    UNKNOWN                 = $counts.UNKNOWN
+                    NOT_APPLICABLE          = $counts['NOT APPLICABLE']
+                    REQUIRES_ELEVATION      = $counts['REQUIRES ELEVATION']
+                    NOT_ASSESSED            = $counts['NOT ASSESSED']
+                    PATCHED                 = $counts.PATCHED
+                    VULNERABLE              = $counts.VULNERABLE
+                    NOT_AFFECTED            = $counts['NOT AFFECTED']
+                    PENDING_WINDOWS_UPDATES = $counts.PendingWindowsUpdates
+                    AVAILABLE_WINGET_UPDATES = $counts.AvailableWingetUpdates
+                    KEV_ERROR               = $counts.KEVError
+                }
+                auditComplete = $auditComplete
+                criticalIssues = $criticalIssues
+                overallStatus = if (-not $auditComplete) { 'AUDIT_INCOMPLETE' } elseif ($criticalIssues -gt 0) { 'CRITICAL_FINDINGS' } else { 'NO_CRITICAL_FINDINGS' }
+                details = @()
+            }
+            dataSources = @(
+                [PSCustomObject]@{ source = 'CISA KEV Catalog'; purpose = 'Known Exploited Vulnerabilities'; retrieved = $auditDate.ToString("o") }
+                [PSCustomObject]@{ source = 'MSRC SUG API v2.0'; purpose = 'Vulnerability details, affected products, fixed builds'; retrieved = $auditDate.ToString("o") }
+                [PSCustomObject]@{ source = 'Windows Update Agent (COM)'; purpose = 'Pending Windows Updates'; retrieved = if ($wu -and $wu.Timestamp) { $wu.Timestamp } else { $auditDate.ToString("o") } }
+                [PSCustomObject]@{ source = 'winget'; purpose = 'Package updates'; retrieved = if ($updates -and $updates.Timestamp) { $updates.Timestamp } else { $auditDate.ToString("o") } }
+                [PSCustomObject]@{ source = 'Local WMI/CIM'; purpose = 'System info, security features'; retrieved = $auditDate.ToString("o") }
+                [PSCustomObject]@{ source = 'Registry'; purpose = 'Installed applications'; retrieved = $auditDate.ToString("o") }
+            )
+            limitations = @(
+                [PSCustomObject]@{ area = 'CISA KEV'; coverage = "Microsoft Windows entries from last $LookbackMonths months"; limitations = "Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog." }
+                [PSCustomObject]@{ area = 'Windows Updates'; coverage = 'Applicable updates via Windows Update Agent (read-only scan)'; limitations = 'Does not install updates. Requires admin for complete results on some systems. Policy-restricted sources may limit visibility.' }
+                [PSCustomObject]@{ area = 'winget Updates'; coverage = 'winget repository source only'; limitations = 'Does not include Microsoft Store, third-party sources, or non-winget package managers.' }
+                [PSCustomObject]@{ area = 'Application Inventory'; coverage = 'Registry (HKLM x64/x86, HKCU), winget, MSIX/AppX (current user)'; limitations = "Other user profiles not assessed. Framework packages filtered. Deduplication by (Id, Scope, Architecture)." }
+                [PSCustomObject]@{ area = 'Security Features'; coverage = 'BitLocker, Secure Boot, TPM, Defender, Firewall'; limitations = 'BitLocker requires Pro/Enterprise. TPM/Secure Boot require admin for accurate query. Firewall shows profile state, not per-connection effective policy.' }
+                [PSCustomObject]@{ area = 'Application CVEs'; coverage = 'NOT ASSESSED'; limitations = "Requires CPE mapping, version normalization, authoritative feeds (NVD, vendor advisories). Not implemented to avoid false precision." }
+            )
+            recommendedActions = @()
+        }
+
+        # Add remediation actions to JSON
+        $jsonActions = @()
+        if ($features) {
+            foreach ($f in $features) {
+                if ($f.Status -eq 'FAIL') {
+                    $jsonActions += [PSCustomObject]@{
+                        priority   = 'High'
+                        category   = 'FAILED_CHECK'
+                        title      = $f.Name
+                        description = "$($f.Reason) - Review evidence and remediate per Microsoft guidance."
+                        reference  = $null
+                    }
+                }
+            }
+        }
+        if ($kevStatus) {
+            foreach ($k in $kevStatus) {
+                if ($k.Status -like 'VULNERABLE*') {
+                    $jsonActions += [PSCustomObject]@{
+                        priority   = 'Critical'
+                        category   = 'VULNERABLE_KEV'
+                        title      = $k.CVE
+                        description = "Install KB $($k.KB) (fixed build $($k.FixedBuild)) - Cumulative updates include this fix."
+                        reference  = $k.KB
+                    }
+                }
+            }
+        }
+        if ($wu -and $wu.Status -eq 'AFFECTED') {
+            $jsonActions += [PSCustomObject]@{
+                priority   = 'High'
+                category   = 'PENDING_WU'
+                title      = 'Pending Windows Updates'
+                description = 'Install pending Windows Updates via Settings > Windows Update or Install-Module PSWindowsUpdate; Get-WindowsUpdate -Install -AcceptAll -AutoReboot (requires admin).'
+                reference  = $null
+            }
+        }
+        if ($updates -and $updates.Status -eq 'UpdatesAvailable') {
+            foreach ($u in $updates.Items) {
+                $jsonActions += [PSCustomObject]@{
+                    priority   = 'Medium'
+                    category   = 'WINGET_UPDATE'
+                    title      = $u.Name
+                    description = "Update from $($u.InstalledVersion) to $($u.AvailableVersion) via 'winget upgrade $($u.Id)'"
+                    reference  = $u.Id
+                }
+            }
+        }
+        if ($wu -and $wu.PendingReboot) {
+            $jsonActions += [PSCustomObject]@{
+                priority   = 'High'
+                category   = 'REBOOT'
+                title      = 'Reboot Required'
+                description = "Reboot required to complete Windows Update installation."
+                reference  = $null
+            }
+        }
+        $jsonReport.executiveSummary.details = $jsonActions
+        $jsonReport.recommendedActions = $jsonActions
+
+        $jsonText = $jsonReport | ConvertTo-Json -Depth 10 -Compress
+        $jsonText | Out-File -FilePath $OutputPath -Encoding UTF8
+        return $jsonText
+    }
 
     $reportText = $report.ToString()
     $reportText | Out-File -FilePath $OutputPath -Encoding UTF8
