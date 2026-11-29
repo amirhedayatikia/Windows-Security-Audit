@@ -235,8 +235,8 @@ function New-AuditReport {
         AddLine $fullLine
         AddLine $installLine
         AddLine $bootLine
-        AddLine '| Architecture | {0} |' -f $build.Architecture
-        AddLine '| Edition | {0} |' -f $build.Edition
+        AddLine $archLine
+        AddLine $editionLine
     } else {
         AddLine "*Unable to retrieve system information*"
     }
