@@ -53,6 +53,7 @@ tests/
 !CONTRIBUTING.md
 !CODE_OF_CONDUCT.md
 !LICENSE_REPORT.md
+!REVIEW-RESPONSE.md
 
 # Windows-specific paths in output (sanitized, no username or drive letters)
 # Lines that may contain local paths in generated reports
