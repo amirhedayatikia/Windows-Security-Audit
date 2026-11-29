@@ -50,9 +50,10 @@ function New-AuditReport {
     $auditComplete = $true
     if ($build -and -not [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -and $null -ne $build.UBR) {
         try {
+            $isServer = [bool]($build.OSCaption -match 'Server')
             $kevStatus = Get-KevVulnerabilityStatus -BuildNumber $build.BuildNumber -UBR $build.UBR `
                 -AuditDate $auditDate -LookbackMonths $LookbackMonths `
-                -IsServer:([bool]($build.OSCaption -match 'Server')) -ErrorAction Stop
+                -IsServer $isServer -ErrorAction Stop
             $kevStatus = @($kevStatus)
         } catch {
             $kevError = $_.Exception.Message
