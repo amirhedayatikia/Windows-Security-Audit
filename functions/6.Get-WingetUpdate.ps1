@@ -317,11 +317,28 @@ function Get-WingetUpdate {
     }
 
     if ($process.ExitCode -ne 0) {
+        $exitCode = $process.ExitCode
+        $stderr = $process.StandardError
+        # Check for known winget unavailability exit codes
+        # -1978335162 (0x8A15002A) = AppInstaller not available / winget not functional in CI
+        # Other common codes: -2147024894 (0x80070002) = file not found
+        $unavailableCodes = @(-1978335162, -2147024894)
+        if ($unavailableCodes -contains $exitCode -or $stderr -match 'not (installed|found|available)|AppInstaller|winget.*not') {
+            return [PSCustomObject]@{
+                Status         = 'Unavailable'
+                Items          = @()
+                Reason         = "winget not available (exit code $exitCode)"
+                Error          = $stderr
+                Timestamp      = $now
+                Confidence     = 'High'
+                Source         = 'winget'
+            }
+        }
         return [PSCustomObject]@{
             Status         = 'ExecutionFailed'
             Items          = @()
-            Reason         = "winget exited with code $($process.ExitCode)"
-            Error          = $process.StandardError
+            Reason         = "winget exited with code $exitCode"
+            Error          = $stderr
             Timestamp      = $now
             Confidence     = 'Medium'
             Source         = 'winget'
