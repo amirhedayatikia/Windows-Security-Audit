@@ -75,9 +75,28 @@ function Get-AppCveStatus {
 
     # --- Step 2: Build CPE 2.3 URI ---
     # Format: cpe:2.3:a:vendor:product:version:*:*:*:*:*:*:*
-    $cpe = "cpe:2.3:a:${Vendor}:${Product}:${Version}:*:*:*:*:*:*:*"
+    # Per CPE 2.3 spec, special characters in vendor/product/version must be escaped
+    # Version normalization per CPE spec: remove build metadata, normalize separators
+    $normalizeVersion = {
+        param([string]$v)
+        # Remove build metadata (everything after +)
+        $v = $v -replace '\+.*$', ''
+        # Normalize separators to dots for CPE (already mostly dots in semver)
+        # Keep as-is for standard semantic versioning
+        return $v
+    }
+    $escapeCpe = {
+        param([string]$s)
+        return $s -replace ':', '%3A' -replace ' ', '_' -replace '\*', '%2A' -replace '\?', '%3F' -replace '\[', '%5B' -replace '\]', '%5D' -replace '@', '%40' -replace '\(', '%28' -replace '\)', '%29'
+    }
+    $cpeVendor = & $escapeCpe $Vendor
+    $cpeProduct = & $escapeCpe $Product
+    $normVersion = & $normalizeVersion $Version
+    $cpeVersion = & $escapeCpe $normVersion
+    $cpe = "cpe:2.3:a:${cpeVendor}:${cpeProduct}:${cpeVersion}:*:*:*:*:*:*:*"
 
     # --- Step 3: Query NVD API for CVEs matching this CPE ---
+    # NVD API v2.0 uses 'cpeName' parameter with URL-encoded CPE
     $nvdUrl = "https://services.nvd.nist.gov/rest/json/cves/2.0?cpeName=" + [uri]::EscapeDataString($cpe)
 
     try {

@@ -51,9 +51,15 @@ function New-AuditReport {
     if ($build -and -not [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -and $null -ne $build.UBR) {
         try {
             $isServer = [bool]($build.OSCaption -match 'Server')
-            $kevStatus = Get-KevVulnerabilityStatus -BuildNumber $build.BuildNumber -UBR $build.UBR `
-                -AuditDate $auditDate -LookbackMonths $LookbackMonths `
-                -IsServer $isServer -ErrorAction Stop
+            $kevParams = @{
+                BuildNumber = $build.BuildNumber
+                UBR = $build.UBR
+                AuditDate = $auditDate
+                LookbackMonths = $LookbackMonths
+                ErrorAction = 'Stop'
+            }
+            if ($isServer) { $kevParams.IsServer = $true }
+            $kevStatus = Get-KevVulnerabilityStatus @kevParams
             $kevStatus = @($kevStatus)
         } catch {
             $kevError = $_.Exception.Message
@@ -220,6 +226,8 @@ function New-AuditReport {
     if ($build) {
         $installDate = try { (Get-Date $build.InstallDate -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
         $lastBoot = try { (Get-Date $build.LastBoot -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
+        $channelVal = if ($build.Channel) { Clean $build.Channel } else { "Release" }
+        $channelLine = '| Channel | {0} |' -f $channelVal
         $osLine = '| OS | {0} |' -f (Clean $build.OSCaption)
         $buildLine = '| Build | {0} |' -f $build.BuildNumber
         $ubrLine = '| UBR | {0} |' -f $build.UBR
@@ -234,6 +242,7 @@ function New-AuditReport {
         AddLine $buildLine
         AddLine $ubrLine
         AddLine $fullLine
+        AddLine $channelLine
         AddLine $installLine
         AddLine $bootLine
         AddLine $archLine

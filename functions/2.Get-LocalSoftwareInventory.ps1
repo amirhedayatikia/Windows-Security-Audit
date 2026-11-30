@@ -77,11 +77,25 @@ function Get-LocalSoftwareInventory {
                     $line = $lines[$i]
                     if (-not $line -or $line -match '^[-\s]*$') { continue }
                     # Extract columns by position (fixed-width table)
-                    $name = if ($namePos -ge 0 -and $idPos -gt $namePos) { $line.Substring($namePos, $idPos - $namePos).Trim() } else { $line.Trim() }
-                    $id = if ($idPos -ge 0 -and $verPos -gt $idPos) { $line.Substring($idPos, $verPos - $idPos).Trim() } else { '' }
-                    $version = if ($verPos -ge 0 -and $srcPos -gt $verPos) { $line.Substring($verPos, $srcPos - $verPos).Trim() } else { 'N/A' }
-                    # $source column available but not used; Source hardcoded to 'winget'
-                    $null = if ($srcPos -ge 0) { $line.Substring($srcPos).Trim() } else { 'winget' }
+                    # Use safe substring with bounds checking
+                    $name = ''
+                    $id = ''
+                    $version = 'N/A'
+                    if ($namePos -ge 0 -and $idPos -gt $namePos -and $line.Length -gt $namePos) {
+                        $len = [math]::Min($idPos - $namePos, $line.Length - $namePos)
+                        $name = $line.Substring($namePos, $len).Trim()
+                    }
+                    if ($idPos -ge 0 -and $verPos -gt $idPos -and $line.Length -gt $idPos) {
+                        $len = [math]::Min($verPos - $idPos, $line.Length - $idPos)
+                        $id = $line.Substring($idPos, $len).Trim()
+                    }
+                    if ($verPos -ge 0 -and $srcPos -gt $verPos -and $line.Length -gt $verPos) {
+                        $len = [math]::Min($srcPos - $verPos, $line.Length - $verPos)
+                        $version = $line.Substring($verPos, $len).Trim()
+                    } elseif ($verPos -ge 0 -and $line.Length -gt $verPos) {
+                        # No Source column found, take rest of line
+                        $version = $line.Substring($verPos).Trim()
+                    }
                     if ($name -and $id) {
                         $results += [PSCustomObject]@{
                             Name             = $name
