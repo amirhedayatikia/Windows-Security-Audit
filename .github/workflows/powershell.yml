@@ -19,11 +19,28 @@ jobs:
       - name: Install PSScriptAnalyzer
         shell: pwsh
         run: |
-          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser -ErrorAction SilentlyContinue
-          if (-not (Get-Command Invoke-ScriptAnalyzer -ErrorAction SilentlyContinue)) {
-            Write-Error "PSScriptAnalyzer installation failed"
-            exit 1
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            $maxAttempts = 3
+            for ($i = 1; $i -le $maxAttempts; $i++) {
+              try {
+                if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+                  Install-PSResource -Name PSScriptAnalyzer -Repository PSGallery -Scope CurrentUser -TrustRepository -Reinstall -ErrorAction Stop
+                }
+                else {
+                  Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+                  Install-Module -Name PSScriptAnalyzer -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
+                }
+                break
+              }
+              catch {
+                Write-Warning "Attempt $i/$maxAttempts failed: $_"
+                if ($i -eq $maxAttempts) { throw }
+                Start-Sleep -Seconds (5 * $i)
+              }
+            }
           }
+          Import-Module PSScriptAnalyzer -ErrorAction Stop
+          Get-Command Invoke-ScriptAnalyzer -ErrorAction Stop | Out-Null
 
       - name: Lint PowerShell module and function files
         shell: pwsh
