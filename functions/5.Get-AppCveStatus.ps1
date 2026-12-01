@@ -49,6 +49,9 @@ function Get-AppCveStatus {
     $now     = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
     $source  = "NVD API v2.0 + CPE mapping"
 
+    # Record match confidence in output for traceability
+    $matchConfidenceOut = $MatchConfidence
+
     # --- Step 1: Validate vendor/product parameters ---
     # Vendor and Product must be explicitly provided. We do NOT guess from WinGet ID
     # because WinGet package IDs (e.g., "Microsoft.Edge") do not reliably map to
@@ -149,6 +152,7 @@ function Get-AppCveStatus {
                 CveCount   = $vulns.Count
                 Cves       = $vulns
                 Error      = $null
+                MatchConfidence = $matchConfidenceOut
             }
         } else {
             # F-13: Zero NVD results does NOT mean safe - absence of evidence != evidence of absence
@@ -170,6 +174,7 @@ function Get-AppCveStatus {
                 CveCount   = 0
                 Cves       = @()
                 Error      = $null
+                MatchConfidence = $matchConfidenceOut
             }
         }
     } catch {
@@ -195,6 +200,7 @@ function Get-AppCveStatus {
                 CveCount   = 0
                 Cves       = @()
                 Error      = $msg
+                MatchConfidence = $matchConfidenceOut
             }
         } else {
             return [PSCustomObject]@{
@@ -215,6 +221,7 @@ function Get-AppCveStatus {
                 CveCount   = 0
                 Cves       = @()
                 Error      = $_.Exception.Message
+                MatchConfidence = $matchConfidenceOut
             }
         }
     }
