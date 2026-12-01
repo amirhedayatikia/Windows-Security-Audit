@@ -53,72 +53,169 @@ function Test-SecurityFeature {
     }
 
     # --- 1. BitLocker ---
-    try {
-        $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
-        if ($bl.ProtectionStatus -eq "On") {
-            $results += [PSCustomObject]@{
-                CheckId    = "SEC-BL-001"
-                Name       = "BitLocker System Volume"
-                Status     = "PASS"
-                Severity   = "Informational"
-                Summary    = "System volume is encrypted and protected"
-                Reason     = "BitLocker ProtectionStatus is On for the system volume"
-                Evidence   = @("ProtectionStatus: On", "EncryptionMethod: $($bl.EncryptionMethod)", "VolumeType: $($bl.VolumeType)")
-                Source     = "Get-BitLockerVolume"
-                Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
-                Confidence = "High"
-                Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; EncryptionMethod = $bl.EncryptionMethod; KeyProtector = $bl.KeyProtector })
-                Error      = $null
-            }
-        } else {
-            $results += [PSCustomObject]@{
-                CheckId    = "SEC-BL-001"
-                Name       = "BitLocker System Volume"
-                Status     = "FAIL"
-                Severity   = "High"
-                Summary    = "System volume is not protected by BitLocker"
-                Reason     = "BitLocker ProtectionStatus is $($bl.ProtectionStatus) for the system volume"
-                Evidence   = @("ProtectionStatus: $($bl.ProtectionStatus)", "EncryptionMethod: $($bl.EncryptionMethod)")
-                Source     = "Get-BitLockerVolume"
-                Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
-                Confidence = "High"
-                Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; EncryptionMethod = $bl.EncryptionMethod })
-                Error      = $null
-            }
+    if (-not $isAdmin) {
+        $results += [PSCustomObject]@{
+            CheckId    = "SEC-BL-001"
+            Name       = "BitLocker System Volume"
+            Status     = "REQUIRES ELEVATION"
+            Severity   = "Informational"
+            Summary    = "BitLocker assessment requires administrator privileges"
+            Reason     = "Get-BitLockerVolume requires elevated rights to query encryption status"
+            Evidence   = @("Audit not running as Administrator")
+            Source     = "Get-BitLockerVolume (skipped)"
+            Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+            Confidence = "High"
+            Items      = @()
+            Error      = $null
         }
-    } catch {
-        # Determine if BitLocker is unavailable (Home edition) or query failed
-        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-        $isHome = $os -and $os.Caption -like "*Home*"
-        if ($isHome) {
-            $results += [PSCustomObject]@{
-                CheckId    = "SEC-BL-001"
-                Name       = "BitLocker System Volume"
-                Status     = "NOT APPLICABLE"
-                Severity   = "Informational"
-                Summary    = "BitLocker not available on Windows Home edition"
-                Reason     = "Windows Home edition does not include BitLocker Drive Encryption"
-                Evidence   = @("OSCaption: $($os.Caption)")
-                Source     = "Win32_OperatingSystem"
-                Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
-                Confidence = "High"
-                Items      = @()
-                Error      = $null
+    } else {
+        try {
+            $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+            # PASS only if ProtectionStatus is On AND VolumeStatus is FullyEncrypted
+            if ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyEncrypted") {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "PASS"
+                    Severity   = "Informational"
+                    Summary    = "System volume is encrypted and protected"
+                    Reason     = "BitLocker ProtectionStatus is On and VolumeStatus is FullyEncrypted"
+                    Evidence   = @("ProtectionStatus: On", "VolumeStatus: FullyEncrypted", "EncryptionMethod: $($bl.EncryptionMethod)", "VolumeType: $($bl.VolumeType)")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; VolumeStatus = $bl.VolumeStatus; EncryptionMethod = $bl.EncryptionMethod; KeyProtector = $bl.KeyProtector })
+                    Error      = $null
+                }
+            } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "EncryptionInProgress") {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "FAIL"
+                    Severity   = "High"
+                    Summary    = "BitLocker encryption in progress"
+                    Reason     = "EncryptionInProgress; wait for completion"
+                    Evidence   = @("ProtectionStatus: On", "VolumeStatus: EncryptionInProgress", "EncryptionMethod: $($bl.EncryptionMethod)")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; VolumeStatus = $bl.VolumeStatus; EncryptionMethod = $bl.EncryptionMethod })
+                    Error      = $null
+                }
+            } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyDecrypted") {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "FAIL"
+                    Severity   = "High"
+                    Summary    = "BitLocker decryption in progress (volume not protected)"
+                    Reason     = "VolumeStatus is FullyDecrypted; decryption in progress"
+                    Evidence   = @("ProtectionStatus: On", "VolumeStatus: FullyDecrypted")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; VolumeStatus = $bl.VolumeStatus })
+                    Error      = $null
+                }
+            } elseif ($bl.ProtectionStatus -eq "Off") {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "FAIL"
+                    Severity   = "High"
+                    Summary    = "BitLocker is off (not protecting the volume)"
+                    Reason     = "BitLocker ProtectionStatus is Off"
+                    Evidence   = @("ProtectionStatus: Off")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus })
+                    Error      = $null
+                }
+            } else {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "UNKNOWN"
+                    Severity   = "Medium"
+                    Summary    = "BitLocker status indeterminate"
+                    Reason     = "ProtectionStatus=$($bl.ProtectionStatus), VolumeStatus=$($bl.VolumeStatus)"
+                    Evidence   = @("ProtectionStatus: $($bl.ProtectionStatus)", "VolumeStatus: $($bl.VolumeStatus)")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "Low"
+                    Items      = @([PSCustomObject]@{ Volume = $env:SystemDrive; ProtectionStatus = $bl.ProtectionStatus; VolumeStatus = $bl.VolumeStatus })
+                    Error      = $null
+                }
             }
-        } else {
-            $results += [PSCustomObject]@{
-                CheckId    = "SEC-BL-001"
-                Name       = "BitLocker System Volume"
-                Status     = "ERROR"
-                Severity   = "Medium"
-                Summary    = "Unable to query BitLocker status"
-                Reason     = "Get-BitLockerVolume failed: $($_.Exception.Message)"
-                Evidence   = @($_.Exception.Message)
-                Source     = "Get-BitLockerVolume"
-                Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
-                Confidence = "N/A"
-                Items      = @()
-                Error      = $_.Exception.Message
+        } catch {
+            # When not admin and Get-BitLockerVolume throws access denied -> REQUIRES ELEVATION (copy Secure Boot pattern)
+            $ex = $_.Exception
+            $errMsg = $ex.Message
+            if ($ex -is [System.UnauthorizedAccessException] -or $errMsg -match "access denied|privilege|unauthorized|elevated") {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "REQUIRES ELEVATION"
+                    Severity   = "Informational"
+                    Summary    = "BitLocker assessment requires administrator privileges"
+                    Reason     = "Get-BitLockerVolume access denied: $errMsg"
+                    Evidence   = @("Current user is not in Administrators group")
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = @()
+                    Error      = $null
+                }
+            } elseif ($ex -is [System.Management.Automation.CmdletInvocationException] -and $ex.TargetObject -is [System.Management.Automation.ErrorRecord]) {
+                $inner = $ex.TargetObject.Exception
+                if ($inner -is [System.UnauthorizedAccessException]) {
+                    $results += [PSCustomObject]@{
+                        CheckId    = "SEC-BL-001"
+                        Name       = "BitLocker System Volume"
+                        Status     = "REQUIRES ELEVATION"
+                        Severity   = "Informational"
+                        Summary    = "BitLocker assessment requires administrator privileges"
+                        Reason     = "Get-BitLockerVolume access denied (inner): $($inner.Message)"
+                        Evidence   = @("Current user is not in Administrators group")
+                        Source     = "Get-BitLockerVolume"
+                        Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                        Confidence = "High"
+                        Items      = @()
+                        Error      = $null
+                    }
+                } else {
+                    # CmdletInvocationException but not access denied - treat as ERROR
+                    $results += [PSCustomObject]@{
+                        CheckId    = "SEC-BL-001"
+                        Name       = "BitLocker System Volume"
+                        Status     = "ERROR"
+                        Severity   = "Medium"
+                        Summary    = "Unable to query BitLocker status"
+                        Reason     = "Get-BitLockerVolume failed: $errMsg"
+                        Evidence   = @($errMsg)
+                        Source     = "Get-BitLockerVolume"
+                        Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                        Confidence = "N/A"
+                        Items      = @()
+                        Error      = $errMsg
+                    }
+                }
+            } else {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-BL-001"
+                    Name       = "BitLocker System Volume"
+                    Status     = "ERROR"
+                    Severity   = "Medium"
+                    Summary    = "Unable to query BitLocker status"
+                    Reason     = "Get-BitLockerVolume failed: $($_.Exception.Message)"
+                    Evidence   = @($_.Exception.Message)
+                    Source     = "Get-BitLockerVolume"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "N/A"
+                    Items      = @()
+                    Error      = $_.Exception.Message
+                }
             }
         }
     }
@@ -128,13 +225,15 @@ function Test-SecurityFeature {
     $isHome = $os -and $os.Caption -like "*Home*"
     if ($isHome) {
         try {
+            # Use Invoke-CimMethod for GetProtectionStatus since CimInstance has no methods
             $devEnc = Get-CimInstance -Namespace "root\CIMV2\Security\MicrosoftVolumeEncryption" -ClassName Win32_EncryptableVolume -ErrorAction Stop
             $encVolumes = @($devEnc)
             $anyProtected = $false
             foreach ($vol in $encVolumes) {
                 $protectionStatus = $null
                 try {
-                    $protectionStatus = $vol.GetProtectionStatus().ProtectionStatus
+                    $psResult = Invoke-CimMethod -InputObject $vol -MethodName GetProtectionStatus
+                    $protectionStatus = $psResult.ProtectionStatus
                 } catch {
                     Write-Verbose "Failed to get protection status for volume: $($_.Exception.Message)"
                 }
@@ -152,7 +251,10 @@ function Test-SecurityFeature {
                     Source     = "Win32_EncryptableVolume (root\CIMV2\Security\MicrosoftVolumeEncryption)"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
-                    Items      = @($encVolumes | ForEach-Object { [PSCustomObject]@{ Volume = $_.DeviceID; ProtectionStatus = $_.GetProtectionStatus().ProtectionStatus } })
+                    Items      = @($encVolumes | ForEach-Object {
+                        $ps = Invoke-CimMethod -InputObject $_ -MethodName GetProtectionStatus -ErrorAction SilentlyContinue
+                        [PSCustomObject]@{ Volume = $_.DeviceID; ProtectionStatus = if ($ps) { $ps.ProtectionStatus } else { 'Unknown' } }
+                    })
                     Error      = $null
                 }
             } else {
@@ -330,14 +432,15 @@ function Test-SecurityFeature {
         try {
             $tpm = Get-Tpm -ErrorAction Stop
             # Get TPM spec version from Win32_Tpm CIM class (authoritative source).
-            # ManufacturerVersionFull20 is the manufacturer-specific version, NOT the TPM spec version.
+            # Use the correct namespace for TPM spec version.
             $specVersion = $null
             $tpmSpecSource = 'Unknown'
             try {
-                $cimTpm = Get-CimInstance Win32_Tpm -ErrorAction SilentlyContinue | Select-Object -First 1
+                $cimTpm = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($cimTpm -and $null -ne $cimTpm.SpecVersion) {
-                    $specVersion = [string]$cimTpm.SpecVersion
-                    $tpmSpecSource = 'Win32_Tpm.SpecVersion'
+                    # SpecVersion format like "2.0, 0, 1.38" - take first comma token
+                    $specVersion = $cimTpm.SpecVersion.Split(',')[0].Trim()
+                    $tpmSpecSource = 'Win32_Tpm.SpecVersion (root\cimv2\Security\MicrosoftTpm)'
                 } else {
                     $specVersion = 'Unknown'
                 }
@@ -345,6 +448,7 @@ function Test-SecurityFeature {
                 $specVersion = 'Unknown'
             }
 
+            $isSpec2 = $specVersion -like '2.*'
             $items = @([PSCustomObject]@{
                 TpmPresent       = $tpm.TpmPresent
                 TpmReady         = $tpm.TpmReady
@@ -356,16 +460,31 @@ function Test-SecurityFeature {
                 ManufacturerId   = $tpm.ManufacturerIdTxt
                 ManufacturerVer  = $tpm.ManufacturerVersion
             })
-            if ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated) {
+            if ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated -and $isSpec2) {
                 $results += [PSCustomObject]@{
                     CheckId    = "SEC-TPM-001"
                     Name       = "TPM 2.0"
                     Status     = "PASS"
                     Severity   = "Informational"
                     Summary    = "TPM 2.0 is present, ready, enabled, and activated"
-                    Reason     = "All TPM readiness flags are true"
+                    Reason     = "All TPM readiness flags are true and spec version is 2.x"
                     Evidence   = @("Present: $($tpm.TpmPresent)", "Ready: $($tpm.TpmReady)", "Enabled: $($tpm.TpmEnabled)", "Activated: $($tpm.TpmActivated)", "SpecVersion: $specVersion")
-                    Source     = "Get-Tpm"
+                    Source     = "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)"
+                    Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+                    Confidence = "High"
+                    Items      = $items
+                    Error      = $null
+                }
+            } elseif ($tpm.TpmPresent -and $tpm.TpmReady -and -not $isSpec2) {
+                $results += [PSCustomObject]@{
+                    CheckId    = "SEC-TPM-001"
+                    Name       = "TPM 2.0"
+                    Status     = "FAIL"
+                    Severity   = "High"
+                    Summary    = "TPM present but spec version is not 2.x (Windows 11 requires TPM 2.0)"
+                    Reason     = "TPM spec version is $specVersion; Windows 11 requires 2.x"
+                    Evidence   = @("Present: $($tpm.TpmPresent)", "Ready: $($tpm.TpmReady)", "Enabled: $($tpm.TpmEnabled)", "Activated: $($tpm.TpmActivated)", "SpecVersion: $specVersion")
+                    Source     = "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
                     Items      = $items
@@ -380,7 +499,7 @@ function Test-SecurityFeature {
                     Summary    = "TPM present but not fully enabled/activated"
                     Reason     = "TPM is present and ready but Enabled=$($tpm.TpmEnabled) or Activated=$($tpm.TpmActivated)"
                     Evidence   = @("Present: $($tpm.TpmPresent)", "Ready: $($tpm.TpmReady)", "Enabled: $($tpm.TpmEnabled)", "Activated: $($tpm.TpmActivated)", "SpecVersion: $specVersion")
-                    Source     = "Get-Tpm"
+                    Source     = "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
                     Items      = $items
@@ -393,9 +512,9 @@ function Test-SecurityFeature {
                     Status     = "FAIL"
                     Severity   = "High"
                     Summary    = "TPM not present or not ready"
-                    Reason     = "Present=$($tpm.TpmPresent), Ready=$($tpm.TpmReady)"
+                    Reason     = "Present=$($tpm.TpmPresent), Ready=$($tpm.TpmReady), SpecVersion=$specVersion"
                     Evidence   = @("Present: $($tpm.TpmPresent)", "Ready: $($tpm.TpmReady)", "Enabled: $($tpm.TpmEnabled)", "Activated: $($tpm.TpmActivated)")
-                    Source     = "Get-Tpm"
+                    Source     = "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
                     Items      = $items
@@ -537,13 +656,13 @@ function Test-SecurityFeature {
     # --- 5. Windows Firewall ---
     try {
         # Get effective (active store) firewall profiles - reflects the policy actually in force
-        # PolicyStoreSource parameter may not be available on older PowerShell/Windows versions
+        # Use -PolicyStore parameter (not PolicyStoreSource) which is the correct parameter
         $fwProfiles = @()
         try {
-            $fwProfiles = Get-NetFirewallProfile -PolicyStoreSource ActiveStore -ErrorAction Stop
+            $fwProfiles = Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop
         } catch {
-            # Fallback to default behavior if PolicyStoreSource not supported
-            Write-Verbose "PolicyStoreSource ActiveStore not supported, using default store"
+            # Fallback to default behavior if PolicyStore ActiveStore not supported
+            Write-Verbose "PolicyStore ActiveStore not supported, using default store"
             $fwProfiles = Get-NetFirewallProfile -ErrorAction Stop
         }
 
@@ -613,7 +732,7 @@ function Test-SecurityFeature {
                 Summary    = "Windows Firewall is enabled on all active network profile(s): $($activeProfileStates -join '; ')"
                 Reason     = "ActiveStore firewall policy is enabled for active network categories: $($activeCategories -join ', ')"
                 Evidence   = $profileDetails | ForEach-Object { "$($_.Name): Enabled=$($_.Enabled), Inbound=$($_.DefaultInboundAction), Outbound=$($_.DefaultOutboundAction)" }
-                Source     = "Get-NetFirewallProfile -PolicyStoreSource ActiveStore + Get-NetConnectionProfile"
+                Source     = "Get-NetFirewallProfile -PolicyStore ActiveStore + Get-NetConnectionProfile"
                 Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                 Confidence = "High"
                 Items      = $profileDetails
@@ -628,7 +747,7 @@ function Test-SecurityFeature {
                 Summary    = "Windows Firewall is disabled on active network profile(s)"
                 Reason     = "ActiveStore firewall policy is disabled for one or more active network categories: $($activeCategories -join ', ')"
                 Evidence   = $profileDetails | ForEach-Object { "$($_.Name): Enabled=$($_.Enabled)" }
-                Source     = "Get-NetFirewallProfile -PolicyStoreSource ActiveStore + Get-NetConnectionProfile"
+                Source     = "Get-NetFirewallProfile -PolicyStore ActiveStore + Get-NetConnectionProfile"
                 Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                 Confidence = "High"
                 Items      = $profileDetails
@@ -647,7 +766,7 @@ function Test-SecurityFeature {
                     Summary    = "Windows Firewall is enabled on $enabledCount profile(s): $enabledNames (no active network connection detected)"
                     Reason     = "No active network connection detected; reporting all ActiveStore firewall profile states"
                     Evidence   = $profileDetails | ForEach-Object { "$($_.Name): Enabled=$($_.Enabled), Inbound=$($_.DefaultInboundAction), Outbound=$($_.DefaultOutboundAction)" }
-                    Source     = "Get-NetFirewallProfile -PolicyStoreSource ActiveStore"
+                    Source     = "Get-NetFirewallProfile -PolicyStore ActiveStore"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
                     Items      = $profileDetails
@@ -662,7 +781,7 @@ function Test-SecurityFeature {
                     Summary    = "Windows Firewall is disabled on all profiles (no active network connection detected)"
                     Reason     = "No enabled profiles found in ActiveStore firewall policy and no active network connection detected"
                     Evidence   = $profileDetails | ForEach-Object { "$($_.Name): Enabled=$($_.Enabled)" }
-                    Source     = "Get-NetFirewallProfile -PolicyStoreSource ActiveStore"
+                    Source     = "Get-NetFirewallProfile -PolicyStore ActiveStore"
                     Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
                     Confidence = "High"
                     Items      = $profileDetails
@@ -679,7 +798,7 @@ function Test-SecurityFeature {
             Summary    = "Unable to query Windows Firewall status"
             Reason     = "Get-NetFirewallProfile failed: $($_.Exception.Message)"
             Evidence   = @($_.Exception.Message)
-            Source     = "Get-NetFirewallProfile -PolicyStoreSource ActiveStore"
+            Source     = "Get-NetFirewallProfile -PolicyStore ActiveStore"
             Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
             Confidence = "N/A"
             Items      = @()
