@@ -28,7 +28,7 @@ function Get-WingetUpdateStructured {
     try {
         $module = Get-Module -ListAvailable -Name 'Microsoft.WinGet.Client' -ErrorAction Stop
         if ($module) {
-            Import-Module 'Microsoft.WinGet.Client' -Force -ErrorAction Stop -ErrorAction SilentlyContinue
+            Import-Module 'Microsoft.WinGet.Client' -Force -ErrorAction Stop
             $cmd = Get-Command -Module 'Microsoft.WinGet.Client' -Name 'Get-WinGetPackage' -ErrorAction SilentlyContinue
             if ($cmd) {
                 $packages = & $cmd -ErrorAction SilentlyContinue
