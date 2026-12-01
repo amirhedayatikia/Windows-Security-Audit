@@ -28,6 +28,9 @@ function Get-AppCveStatus {
         CPE product name (e.g., 'edge', 'firefox', 'chrome'). If omitted, attempted
         from WinGet ID/publisher mapping.
 
+    .PARAMETER MatchConfidence
+        'Explicit' if vendor/product provided directly, 'Mapped' if inferred (default: 'Explicit')
+
     .OUTPUTS
         PSCustomObject with CheckId, Name, Version, Vendor, Product, CPE, Status,
         Confidence, CveCount, Cves, Evidence, Source, Timestamp, Error
@@ -37,7 +40,9 @@ function Get-AppCveStatus {
         [Parameter(Mandatory=$true)][string]$Name,
         [Parameter(Mandatory=$true)][string]$Version,
         [string]$Vendor,
-        [string]$Product
+        [string]$Product,
+        [ValidateSet('Explicit','Mapped')]
+        [string]$MatchConfidence = 'Explicit'
     )
 
     $checkId = "APP-CVE-$([guid]::NewGuid().ToString().Substring(0,8))"
@@ -50,6 +55,8 @@ function Get-AppCveStatus {
     # NVD CPE vendor/product names (e.g., vendor might be "microsoft_corporation"
     # not "microsoft", product might be "edge" or "edge_browser").
     if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Product)) {
+        $vendorDisplay = if ([string]::IsNullOrWhiteSpace($Vendor)) { 'MISSING' } else { $Vendor }
+        $productDisplay = if ([string]::IsNullOrWhiteSpace($Product)) { 'MISSING' } else { $Product }
         return [PSCustomObject]@{
             CheckId    = $checkId
             Name       = $Name
@@ -61,8 +68,6 @@ function Get-AppCveStatus {
             Severity   = "Informational"
             Summary    = "Application CVE correlation not assessed - vendor/product mapping unavailable"
             Reason     = "Cannot determine CPE vendor/product for '$Name'. Provide explicit Vendor and Product parameters (e.g., -Vendor 'microsoft_corporation' -Product 'edge'). WinGet package IDs do not reliably map to NVD CPE vendor/product names."
-            $vendorDisplay = if ([string]::IsNullOrWhiteSpace($Vendor)) { 'MISSING' } else { $Vendor }
-            $productDisplay = if ([string]::IsNullOrWhiteSpace($Product)) { 'MISSING' } else { $Product }
             Evidence   = @("Name: $Name", "Vendor provided: $vendorDisplay", "Product provided: $productDisplay")
             Source     = $source
             Timestamp  = $now
@@ -75,19 +80,22 @@ function Get-AppCveStatus {
 
     # --- Step 2: Build CPE 2.3 URI ---
     # Format: cpe:2.3:a:vendor:product:version:*:*:*:*:*:*:*
-    # Per CPE 2.3 spec, special characters in vendor/product/version must be escaped
-    # Version normalization per CPE spec: remove build metadata, normalize separators
+    # Per CPE 2.3 spec, special characters must be escaped with backslash
+    # Allowed chars: A-Z a-z 0-9 _ - . * ?
+    # Other chars must be escaped with backslash
     $normalizeVersion = {
         param([string]$v)
         # Remove build metadata (everything after +)
         $v = $v -replace '\+.*$', ''
-        # Normalize separators to dots for CPE (already mostly dots in semver)
-        # Keep as-is for standard semantic versioning
+        # Normalize separators to dots for CPE
         return $v
     }
     $escapeCpe = {
         param([string]$s)
-        return $s -replace ':', '%3A' -replace ' ', '_' -replace '\*', '%2A' -replace '\?', '%3F' -replace '\[', '%5B' -replace '\]', '%5D' -replace '@', '%40' -replace '\(', '%28' -replace '\)', '%29'
+        # CPE 2.3 escaping: backslash-escape special chars
+        # Characters that MUST be escaped: \ * ? " ' : ; , = ( ) [ ] { } @ $ ^ ` ~ ! # % & + = < > | ~ ` space tab newline
+        # We escape: \ * ? : [ ] @ ( ) space
+        return $s -replace '\\', '\\\\' -replace '\*', '\\*' -replace '\?', '\\?' -replace ':', '\\:' -replace '\[', '\\[' -replace '\]', '\\]' -replace '@', '\\@' -replace '\(', '\\(' -replace '\)', '\)' -replace ' ', '\ '
     }
     $cpeVendor = & $escapeCpe $Vendor
     $cpeProduct = & $escapeCpe $Product
@@ -143,6 +151,7 @@ function Get-AppCveStatus {
                 Error      = $null
             }
         } else {
+            # F-13: Zero NVD results does NOT mean safe - absence of evidence != evidence of absence
             return [PSCustomObject]@{
                 CheckId    = $checkId
                 Name       = $Name
@@ -150,38 +159,63 @@ function Get-AppCveStatus {
                 Vendor     = $Vendor
                 Product    = $Product
                 CPE        = $cpe
-                Status     = "NOT AFFECTED"
-                Severity   = "Informational"
-                Summary    = "No known CVEs for ${Vendor}:${Product} $Version"
-                Reason     = "NVD returned 0 CVE(s) matching CPE ${cpe}"
+                Status     = "UNKNOWN"
+                Severity   = "Low"
+                Summary    = "NVD returned 0 CVE(s) for CPE ${cpe}; absence of evidence is not evidence of safety"
+                Reason     = "NVD returned 0 CVE(s) matching CPE ${cpe}; absence of evidence is not evidence of safety"
                 Evidence   = @("CPE: ${cpe}", "NVD totalResults: $totalResults")
                 Source     = $source
                 Timestamp  = $now
-                Confidence = "Medium"
+                Confidence = "Low"
                 CveCount   = 0
                 Cves       = @()
                 Error      = $null
             }
         }
     } catch {
-        return [PSCustomObject]@{
-            CheckId    = $checkId
-            Name       = $Name
-            Version    = $Version
-            Vendor     = $Vendor
-            Product    = $Product
-            CPE        = $cpe
-            Status     = "UNKNOWN"
-            Severity   = "Medium"
-            Summary    = "Unable to query NVD for CVE information"
-            Reason     = "NVD API query failed: $($_.Exception.Message)"
-            Evidence   = @("CPE: ${cpe}", $_.Exception.Message)
-            Source     = $source
-            Timestamp  = $now
-            Confidence = "N/A"
-            CveCount   = 0
-            Cves       = @()
-            Error      = $_.Exception.Message
+        $exception = $_.Exception
+        $msg = $exception.Message
+        # Detect rate limiting / auth issues
+        if ($msg -match '403|429|rate.limit|too.many.requests|quota|forbidden') {
+            return [PSCustomObject]@{
+                CheckId    = $checkId
+                Name       = $Name
+                Version    = $Version
+                Vendor     = $Vendor
+                Product    = $Product
+                CPE        = $cpe
+                Status     = "ERROR"
+                Severity   = "Medium"
+                Summary    = "NVD API rate limited or access forbidden"
+                Reason     = "NVD API returned rate limit / auth error: $msg"
+                Evidence   = @("CPE: ${cpe}", $msg)
+                Source     = $source
+                Timestamp  = $now
+                Confidence = "N/A"
+                CveCount   = 0
+                Cves       = @()
+                Error      = $msg
+            }
+        } else {
+            return [PSCustomObject]@{
+                CheckId    = $checkId
+                Name       = $Name
+                Version    = $Version
+                Vendor     = $Vendor
+                Product    = $Product
+                CPE        = $cpe
+                Status     = "ERROR"
+                Severity   = "Medium"
+                Summary    = "Unable to query NVD for CVE information"
+                Reason     = "NVD API query failed: $($_.Exception.Message)"
+                Evidence   = @("CPE: ${cpe}", $_.Exception.Message)
+                Source     = $source
+                Timestamp  = $now
+                Confidence = "N/A"
+                CveCount   = 0
+                Cves       = @()
+                Error      = $_.Exception.Message
+            }
         }
     }
 }
