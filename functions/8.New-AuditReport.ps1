@@ -18,7 +18,7 @@ function New-AuditReport {
     [CmdletBinding(SupportsShouldProcess=$true)]
     param(
         [string]$OutputPath = (Join-Path $PWD "security-audit-report.md"),
-        [int]$LookbackMonths = 12,
+        [int]$LookbackMonths = 0,
         [ValidateSet('Markdown','JSON')]
         [string]$Format = 'Markdown'
     )
@@ -116,8 +116,8 @@ function New-AuditReport {
         elseif ($wu.Status -eq 'ERROR') { $counts.ERROR++ }
         elseif ($wu.Status -eq 'NOT AFFECTED') { $counts['NOT AFFECTED']++ }
     }
-    # Ensure all KEV counts are zero when KEV check failed
-    if ($kevError) {
+    # Ensure all KEV counts are zero when KEV check failed OR all entries are UNKNOWN with errors
+    if ($kevError -or ($kevStatus.Count -gt 0 -and ($kevStatus | Where-Object { $_.Status -eq 'UNKNOWN' -and $_.VulnerabilitySourceError }).Count -eq $kevStatus.Count)) {
         $counts.PATCHED = 0
         $counts.VULNERABLE = 0
         $counts['NOT AFFECTED'] = 0
