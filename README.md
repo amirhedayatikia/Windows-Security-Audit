@@ -23,9 +23,9 @@ A portable, read-only security audit tool and report generator for Windows 11 sy
    - MSIX/AppX (current user)
    - Deduplication by (Id, Scope, Architecture) — not display name
    - Coverage metadata (source counts)
-5. **CISA KEV Coverage** — Every Microsoft Windows KEV entry from the lookback window (default 12 months), with per-CVE verdict:
-   - PATCHED / PATCHED (inherited) / VULNERABLE / VULNERABLE (inherited) / NOT AFFECTED / UNKNOWN
-   - Confidence scoring: High (direct MSRC fix metadata), Medium (servicing family inheritance), Low (limited metadata)
+5. **CISA KEV Coverage** — Every Microsoft Windows KEV entry from the lookback window (default: all historical entries, use `-LookbackMonths N` to limit), with per-CVE verdict:
+   - PATCHED / VULNERABLE / NOT AFFECTED / UNKNOWN
+   - Confidence scoring: High (direct MSRC fix metadata), Low (limited metadata)
    - Fixed build, KB article, ransomware flag, CVSS, severity
 6. **Available Updates (winget)** — Structured outcome: UpdatesAvailable / NoUpdates / Unavailable / ExecutionFailed / SourceError / ParseError / Unknown
 7. **Pending Windows Updates** — Windows Update Agent COM scan (read-only):
@@ -46,7 +46,7 @@ powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1
 
 ### With Options
 ```powershell
-# Custom output path and KEV lookback window
+# Custom output path (LookbackMonths defaults to 0 = all historical KEVs)
 powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\my-report.md" -LookbackMonths 6
 ```
 

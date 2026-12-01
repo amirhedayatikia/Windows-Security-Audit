@@ -16,6 +16,9 @@ function Invoke-AuditRestMethod {
     .PARAMETER TimeoutSec
         Per-attempt timeout in seconds.
 
+    .PARAMETER Headers
+        Optional hashtable of HTTP headers to include in the request.
+
     .OUTPUTS
         Whatever Invoke-RestMethod returns (JSON deserialized).
     #>
@@ -23,7 +26,9 @@ function Invoke-AuditRestMethod {
         [Parameter(Mandatory=$true)]
         [string]$Uri,
 
-        [int]$TimeoutSec = 30
+        [int]$TimeoutSec = 30,
+
+        [hashtable]$Headers = @{}
     )
 
     [Net.ServicePointManager]::SecurityProtocol =
@@ -35,7 +40,7 @@ function Invoke-AuditRestMethod {
     [System.Net.WebRequest]::DefaultWebProxy = $null
     $directError = $null
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0"
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0" -Headers $Headers
     } catch {
         $directError = $_
         # 404 means the resource does not exist; no point retrying via proxy
@@ -50,7 +55,7 @@ function Invoke-AuditRestMethod {
 
     # Attempt 2: system default proxy
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0"
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0" -Headers $Headers
     } catch {
         # Surface the direct error - it is usually the more meaningful one
         if ($directError) { throw $directError }

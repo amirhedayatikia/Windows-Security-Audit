@@ -52,9 +52,7 @@ function New-AuditReport {
         try {
             $isServer = [bool]($build.OSCaption -match 'Server')
             $kevParams = @{
-                BuildNumber = $build.BuildNumber
-                UBR = $build.UBR
-                AuditDate = $auditDate
+                BuildInfo = $build
                 LookbackMonths = $LookbackMonths
                 ErrorAction = 'Stop'
             }
@@ -335,12 +333,11 @@ function New-AuditReport {
             AddTable @("CVE","Title","Date Added","CVSS","Severity","Ransomware","Status","Confidence","Fixed Build","KB") $kevRows
             AddBlank
             AddLine "**Status legend:**"
-            AddLine "- PATCHED - a fix exists for this build line and the installed UBR is greater than or equal to the fixed build."
-            AddLine "- PATCHED (inherited) - MSRC no longer lists this build line (it shipped after the fix), but the sibling build on the same servicing branch was fixed at an earlier UBR, which the installed cumulative update covers."
-            AddLine "- VULNERABLE / VULNERABLE (inherited) - the installed UBR is below the fixed build; install the listed KB (cumulative updates include earlier fixes)."
-            AddLine "- NOT AFFECTED - MSRC lists affected products for this CVE, but none on this system's build line."
+            AddLine "- PATCHED - a fix exists for this build line and the installed build is greater than or equal to the MSRC FixedBuild."
+            AddLine "- VULNERABLE - the installed build is below the MSRC FixedBuild, or listed as Known Affected without a parsed FixedBuild."
+            AddLine "- NOT AFFECTED - MSRC explicitly lists this Windows product as Known Not Affected."
             AddLine "- UNKNOWN - evidence insufficient to determine patch status (legacy CVE absent from MSRC, or no fix build metadata available)."
-            AddLine "- Confidence: High = direct MSRC fix metadata; Medium = inherited from sibling servicing family; Low = limited or no MSRC metadata."
+            AddLine "- Confidence: High = direct MSRC fix metadata; Low = limited or no MSRC metadata."
         } else {
             AddLine "No Microsoft Windows KEV entries were added in the lookback window."
         }
