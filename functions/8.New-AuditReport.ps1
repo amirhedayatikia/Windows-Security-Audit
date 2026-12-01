@@ -318,7 +318,12 @@ function New-AuditReport {
             } else {
                 "All Microsoft Windows entries in CISA KEV catalog"
             }
-            AddLine "*KEV window: $($windowStart.ToString('yyyy-MM-dd')) to $($auditDate.ToString('yyyy-MM-dd')) ($kevWindowDesc)*"
+            $kevWindowHeader = if ($LookbackMonths -gt 0) {
+                "KEV window: $($windowStart.ToString('yyyy-MM-dd')) to $($auditDate.ToString('yyyy-MM-dd')) ($kevWindowDesc)"
+            } else {
+                "KEV window: $kevWindowDesc"
+            }
+            AddLine "*$kevWindowHeader*"
             $patched   = @($kevStatus | Where-Object Status -like 'PATCHED*').Count
             $vulnerable= @($kevStatus | Where-Object Status -like 'VULNERABLE*').Count
             $notAffect = @($kevStatus | Where-Object Status -eq 'NOT AFFECTED').Count
@@ -414,7 +419,12 @@ function New-AuditReport {
     AddSection "Assessment Coverage and Limitations"
     AddLine "| Area | Coverage | Limitations |"
     AddLine "| ---- | -------- | ----------- |"
-    AddLine ("| CISA KEV | Microsoft Windows entries from last {0} months | Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog. |" -f $LookbackMonths)
+    $kevCoverageDesc = if ($LookbackMonths -gt 0) {
+    "Microsoft Windows entries from last $LookbackMonths months"
+} else {
+    "All Microsoft Windows entries in CISA KEV catalog"
+}
+AddLine ("| CISA KEV | $kevCoverageDesc | Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog. |")
     AddLine "| Windows Updates | Applicable updates via Windows Update Agent (read-only scan) | Does not install updates. Requires admin for complete results on some systems. Policy-restricted sources may limit visibility. |"
     AddLine "| winget Updates | winget repository source only | Does not include Microsoft Store, third-party sources, or non-winget package managers. |"
     AddLine "| Application Inventory | Registry (HKLM x64/x86, HKCU), winget, MSIX/AppX (current user) | Other user profiles not assessed. Framework packages filtered. Deduplication by (Id, Scope, Architecture). |"
@@ -647,8 +657,13 @@ function New-AuditReport {
                 [PSCustomObject]@{ source = 'Local WMI/CIM'; purpose = 'System info, security features'; retrieved = $auditDate.ToString("o") }
                 [PSCustomObject]@{ source = 'Registry'; purpose = 'Installed applications'; retrieved = $auditDate.ToString("o") }
             )
-            limitations = @(
-                [PSCustomObject]@{ area = 'CISA KEV'; coverage = "Microsoft Windows entries from last $LookbackMonths months"; limitations = "Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog." }
+            $kevCoverageDesc = if ($LookbackMonths -gt 0) {
+    "Microsoft Windows entries from last $LookbackMonths months"
+} else {
+    "All Microsoft Windows entries in CISA KEV catalog"
+}
+limitations = @(
+                [PSCustomObject]@{ area = 'CISA KEV'; coverage = $kevCoverageDesc; limitations = "Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog." }
                 [PSCustomObject]@{ area = 'Windows Updates'; coverage = 'Applicable updates via Windows Update Agent (read-only scan)'; limitations = 'Does not install updates. Requires admin for complete results on some systems. Policy-restricted sources may limit visibility.' }
                 [PSCustomObject]@{ area = 'winget Updates'; coverage = 'winget repository source only'; limitations = 'Does not include Microsoft Store, third-party sources, or non-winget package managers.' }
                 [PSCustomObject]@{ area = 'Application Inventory'; coverage = 'Registry (HKLM x64/x86, HKCU), winget, MSIX/AppX (current user)'; limitations = "Other user profiles not assessed. Framework packages filtered. Deduplication by (Id, Scope, Architecture)." }
