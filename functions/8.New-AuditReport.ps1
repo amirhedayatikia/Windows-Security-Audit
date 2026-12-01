@@ -116,6 +116,13 @@ function New-AuditReport {
         elseif ($wu.Status -eq 'ERROR') { $counts.ERROR++ }
         elseif ($wu.Status -eq 'NOT AFFECTED') { $counts['NOT AFFECTED']++ }
     }
+    # Ensure all KEV counts are zero when KEV check failed
+    if ($kevError) {
+        $counts.PATCHED = 0
+        $counts.VULNERABLE = 0
+        $counts['NOT AFFECTED'] = 0
+        $counts.UNKNOWN = 0
+    }
     if ($updates) {
         if ($updates.Status -eq 'UpdatesAvailable') { $counts.AvailableWingetUpdates += $updates.Items.Count }
         elseif ($updates.Status -in @('ExecutionFailed','SourceError','ParseError','Unavailable','Unknown')) { $counts.ERROR++ }
@@ -306,7 +313,12 @@ function New-AuditReport {
             AddLine "KEV results are incomplete - this check could not be completed."
             AddBlank
         } elseif ($kevStatus.Count -gt 0) {
-            AddLine "*KEV window: $($windowStart.ToString('yyyy-MM-dd')) to $($auditDate.ToString('yyyy-MM-dd')) (Microsoft Windows entries added in the $($LookbackMonths) months before the audit date)*"
+            $kevWindowDesc = if ($LookbackMonths -gt 0) {
+                "Microsoft Windows entries added in the $($LookbackMonths) months before the audit date"
+            } else {
+                "All Microsoft Windows entries in CISA KEV catalog"
+            }
+            AddLine "*KEV window: $($windowStart.ToString('yyyy-MM-dd')) to $($auditDate.ToString('yyyy-MM-dd')) ($kevWindowDesc)*"
             $patched   = @($kevStatus | Where-Object Status -like 'PATCHED*').Count
             $vulnerable= @($kevStatus | Where-Object Status -like 'VULNERABLE*').Count
             $notAffect = @($kevStatus | Where-Object Status -eq 'NOT AFFECTED').Count

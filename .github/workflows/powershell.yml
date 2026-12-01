@@ -202,6 +202,11 @@ jobs:
             exit 1
           }
           Write-Host "✓ All 10 report sections present"
+          # Guardrail: fail if report contains fatal collector errors
+          if ($report -match 'A parameter cannot be found|KEV assessment: ERROR') {
+            Write-Error "Integration audit report contains fatal collector errors."
+            exit 1
+          }
 
       - name: Upload audit report artifact
         uses: actions/upload-artifact@v7.0.2
