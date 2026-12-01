@@ -43,8 +43,6 @@ sandbox-audit-report.md
 $env:LOCALAPPDATA\PowerShell\ModuleCache/
 $env:PSModulePath/
 
-# Regression tests - kept locally, not pushed to public repo
-tests/
 
 # Project working documents - local only
 *.md

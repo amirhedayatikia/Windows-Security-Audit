@@ -1,0 +1,4 @@
+﻿Name             Id                           Version Available Source
+---------------------------------------------------------------
+Example Package  Example.Package              1.0.0   2.0.0   winget
+Microsoft Edge   Microsoft.Edge               120.0   121.0   winget
