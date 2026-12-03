@@ -93,6 +93,10 @@ function New-AuditReport {
         PATCHED                 = 0
         VULNERABLE              = 0
         'NOT AFFECTED'          = 0
+        KEV_PATCHED             = 0
+        KEV_VULNERABLE          = 0
+        KEV_NOT_AFFECTED        = 0
+        KEV_UNKNOWN             = 0
         PendingWindowsUpdates   = 0
         AvailableWingetUpdates  = 0
         KEVError                = 0
@@ -105,10 +109,10 @@ function New-AuditReport {
     }
     if ($kevStatus) {
         foreach ($k in $kevStatus) {
-            if ($k.Status -like 'PATCHED*') { $counts.PATCHED++ }
-            elseif ($k.Status -like 'VULNERABLE*') { $counts.VULNERABLE++ }
-            elseif ($k.Status -eq 'NOT AFFECTED') { $counts['NOT AFFECTED']++ }
-            elseif ($k.Status -eq 'UNKNOWN') { $counts.UNKNOWN++ }
+            if ($k.Status -like 'PATCHED*') { $counts.KEV_PATCHED++; $counts.PATCHED++ }
+            elseif ($k.Status -like 'VULNERABLE*') { $counts.KEV_VULNERABLE++; $counts.VULNERABLE++ }
+            elseif ($k.Status -eq 'NOT AFFECTED') { $counts.KEV_NOT_AFFECTED++; $counts['NOT AFFECTED']++ }
+            elseif ($k.Status -eq 'UNKNOWN') { $counts.KEV_UNKNOWN++ }
         }
     }
     if ($wu) {
@@ -116,12 +120,15 @@ function New-AuditReport {
         elseif ($wu.Status -eq 'ERROR') { $counts.ERROR++ }
         elseif ($wu.Status -eq 'NOT AFFECTED') { $counts['NOT AFFECTED']++ }
     }
-    # Ensure all KEV counts are zero when KEV check failed OR all entries are UNKNOWN with errors
-    if ($kevError -or ($kevStatus.Count -gt 0 -and ($kevStatus | Where-Object { $_.Status -eq 'UNKNOWN' -and $_.VulnerabilitySourceError }).Count -eq $kevStatus.Count)) {
+    # If KEV check failed, zero out KEV-specific counters only
+    if ($kevError) {
+        $counts.KEV_PATCHED = 0
+        $counts.KEV_VULNERABLE = 0
+        $counts.KEV_NOT_AFFECTED = 0
+        $counts.KEV_UNKNOWN = 0
         $counts.PATCHED = 0
         $counts.VULNERABLE = 0
         $counts['NOT AFFECTED'] = 0
-        $counts.UNKNOWN = 0
     }
     if ($updates) {
         if ($updates.Status -eq 'UpdatesAvailable') { $counts.AvailableWingetUpdates += $updates.Items.Count }
@@ -144,15 +151,15 @@ function New-AuditReport {
     AddLine "| Not Applicable | $($counts['NOT APPLICABLE']) |"
     AddLine "| Requires Elevation | $($counts['REQUIRES ELEVATION']) |"
     AddLine "| Not Assessed | $($counts['NOT ASSESSED']) |"
-    AddLine "| KEV Vulnerabilities (Patched) | $($counts.PATCHED) |"
-    AddLine "| KEV Vulnerabilities (Vulnerable) | $($counts.VULNERABLE) |"
-    AddLine "| KEV Vulnerabilities (Not Affected) | $($counts['NOT AFFECTED']) |"
+    AddLine "| KEV Vulnerabilities (Patched) | $($counts.KEV_PATCHED) |"
+    AddLine "| KEV Vulnerabilities (Vulnerable) | $($counts.KEV_VULNERABLE) |"
+    AddLine "| KEV Vulnerabilities (Not Affected) | $($counts.KEV_NOT_AFFECTED) |"
     AddLine "| Pending Windows Updates | $($counts.PendingWindowsUpdates) |"
     AddLine "| Available Winget Updates | $($counts.AvailableWingetUpdates) |"
     AddBlank
 
-    # High-level assessment
-    $criticalIssues = $counts.FAIL + $counts.VULNERABLE + $counts.PendingWindowsUpdates + $counts.AvailableWingetUpdates + $counts.ERROR + $counts.UNKNOWN + $counts['REQUIRES ELEVATION']
+    # High-level assessment: only security check failures (not KEV UNKNOWN) count as critical
+    $criticalIssues = $counts.FAIL + $counts.KEV_VULNERABLE + $counts.PendingWindowsUpdates + $counts.AvailableWingetUpdates + $counts.ERROR + $counts['REQUIRES ELEVATION']
     if (-not $auditComplete) {
         AddLine "**Overall: Audit incomplete** - one or more required checks failed or were skipped."
         if ($kevError) { AddLine "  - KEV catalog check failed: $kevError" }
@@ -187,7 +194,9 @@ function New-AuditReport {
 
     # High/Medium deductions
     if ($counts.ERROR -gt 0) { $deductions['Assessment errors'] = $counts.ERROR * 10; $baseScore -= $counts.ERROR * 10 }
-    if ($counts.UNKNOWN -gt 0) { $deductions['Unknown/Incomplete checks'] = $counts.UNKNOWN * 5; $baseScore -= $counts.UNKNOWN * 5 }
+    # Only deduct for security check UNKNOWN, not KEV UNKNOWN (which are expected for historical CVEs without build-line matches)
+    $securityUnknown = $counts.UNKNOWN - $counts.KEV_UNKNOWN
+    if ($securityUnknown -gt 0) { $deductions['Unknown/Incomplete checks'] = $securityUnknown * 5; $baseScore -= $securityUnknown * 5 }
     if ($counts['REQUIRES ELEVATION'] -gt 0) { $deductions['Requires elevation (incomplete)'] = $counts['REQUIRES ELEVATION'] * 8; $baseScore -= $counts['REQUIRES ELEVATION'] * 8 }
 
     # Coverage penalty

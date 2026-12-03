@@ -192,9 +192,15 @@ function ConvertFrom-WingetUpgradeOutput {
     }
 
     $results = @()
+    $anyDataRow = $false
     for ($i = $headerIndex + 1; $i -lt $outputLines.Count; $i++) {
         $line = $outputLines[$i]
         if (-not $line -or $line -match '^[-\s]*$') { continue }
+
+        # Skip the separator line (e.g., "-----------------------------------------------------------")
+        if ($line -match '^[-\s]*$') { continue }
+
+        $anyDataRow = $true
 
         # winget pads columns with spaces. Column names contain no spaces, but
         # package names (the first column) can contain spaces. Split on runs of
@@ -219,6 +225,19 @@ function ConvertFrom-WingetUpgradeOutput {
             InstalledVersion = $version.Trim()
             AvailableVersion = $available.Trim()
             Source           = 'winget'
+        }
+    }
+
+    # If we had data rows but none parsed successfully, return ParseError
+    if ($anyDataRow -and $results.Count -eq 0) {
+        return [PSCustomObject]@{
+            Status         = 'ParseError'
+            Items          = @()
+            Reason         = 'winget output rows could not be parsed'
+            Error          = $Stderr
+            Timestamp      = $now
+            Confidence     = 'Medium'
+            Source         = 'winget'
         }
     }
 
@@ -282,12 +301,6 @@ function Get-WingetUpdate {
     )
 
     $now = Get-Date
-
-    # Try structured Microsoft.WinGet.Client API first; fall back to console parsing
-    $structured = Get-WingetUpdateStructured -ErrorAction SilentlyContinue
-    if ($structured -and $null -ne $structured.Status) {
-        return $structured
-    }
 
     # Never equate missing output with a clean scan.
     if (-not (Get-Command $WinGetPath -ErrorAction SilentlyContinue)) {
