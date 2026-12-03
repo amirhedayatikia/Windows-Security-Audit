@@ -55,7 +55,7 @@ jobs:
             Write-Error "Linting failed with $($results.Count) issue(s)"
             exit 1
           }
-          Write-Host "✓ All module and function files pass linting"
+          Write-Host "[PASS] All module and function files pass linting"
 
       - name: Syntax validation
         shell: pwsh
@@ -77,7 +77,7 @@ jobs:
             Write-Error "Syntax validation failed for: $($failed -join '; ')"
             exit 1
           }
-          Write-Host "✓ All module/function scripts parse successfully"
+          Write-Host "[PASS] All module/function scripts parse successfully"
 
       - name: Verify read-only operations
         shell: pwsh
@@ -106,7 +106,7 @@ jobs:
             $found | ForEach-Object { Write-Warning "  $_" }
             # Not failing - these could be in comments or conditional blocks
           } else {
-            Write-Host "✓ No obvious destructive operations"
+            Write-Host "[PASS] No obvious destructive operations"
           }
 
       - name: Check for hardcoded secrets
@@ -137,14 +137,14 @@ jobs:
             $found | ForEach-Object { Write-Error "  $_" }
             exit 1
           }
-          Write-Host "✓ No hardcoded secrets detected"
+          Write-Host "[PASS] No hardcoded secrets detected"
 
       - name: Verify required documentation
         shell: bash
         run: |
           for file in README.md LICENSE CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md; do
             if [ -f "$file" ]; then
-              echo "✓ $file exists"
+              echo "[PASS] $file exists"
             else
               echo "✗ $file is missing"
               exit 1
@@ -175,7 +175,7 @@ jobs:
             Write-Error "Pester tests failed: $totalFailed of $totalCount"
             exit 1
           }
-          Write-Host "✓ All Pester tests passed ($totalPassed/$totalCount)"
+          Write-Host "[PASS] All Pester tests passed ($totalPassed/$totalCount)"
 
   powershell-51:
     name: PowerShell 5.1 Compatibility
@@ -223,7 +223,7 @@ jobs:
             Write-Error "Linting failed with $($results.Count) issue(s)"
             exit 1
           }
-          Write-Host "✓ All module and function files pass linting"
+          Write-Host "[PASS] All module and function files pass linting"
 
       - name: Syntax validation
         shell: powershell
@@ -245,7 +245,7 @@ jobs:
             Write-Error "Syntax validation failed for: $($failed -join '; ')"
             exit 1
           }
-          Write-Host "✓ All module/function scripts parse successfully"
+          Write-Host "[PASS] All module/function scripts parse successfully"
 
       - name: Run Pester unit tests
         shell: powershell
@@ -270,7 +270,7 @@ jobs:
             Write-Error "Pester tests failed: $totalFailed of $totalCount"
             exit 1
           }
-          Write-Host "✓ All Pester tests passed ($totalPassed/$totalCount)"
+          Write-Host "[PASS] All Pester tests passed ($totalPassed/$totalCount)"
 
   integration-test:
     name: Windows Integration Test
@@ -313,7 +313,7 @@ jobs:
             Write-Error "Report missing sections: $($missing -join ', ')"
             exit 1
           }
-          Write-Host "✓ All 10 report sections present"
+          Write-Host "[PASS] All 10 report sections present"
 
           # Report content assertions: key content must be present for a valid audit
           $requiredContent = @(
@@ -333,7 +333,7 @@ jobs:
             Write-Error "Report missing content: $($missingContent -join ', ')"
             exit 1
           }
-          Write-Host "✓ Report content assertions passed"
+          Write-Host "[PASS] Report content assertions passed"
           # Guardrail: fail if report contains fatal collector errors
           if ($report -match 'A parameter cannot be found|KEV assessment: ERROR') {
             Write-Error "Integration audit report contains fatal collector errors."
