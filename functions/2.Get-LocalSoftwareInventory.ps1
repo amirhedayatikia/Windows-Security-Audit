@@ -158,17 +158,19 @@ function Get-LocalSoftwareInventory {
 
     # Compute coverage metadata (track all attempted sources, not just successful ones)
     $attemptedSources = @('Registry', 'winget', 'MSIX/AppX')
-    $successfulSources = @{}
+    $successfulSources = @()
     foreach ($r in $deduped) {
-        $successfulSources[$r.Source] = $true
+        if ($r.Source -and -not ($successfulSources -contains $r.Source)) {
+            $successfulSources += $r.Source
+        }
     }
     $coverage = @{
         TotalCount       = $deduped.Count
         AttemptedSources = $attemptedSources
-        SuccessfulSources = $successfulSources.Keys
-        RegistryCount    = ($deduped | Where-Object Source -eq 'Registry').Count
-        WingetCount      = ($deduped | Where-Object Source -eq 'winget').Count
-        MSIXCount        = ($deduped | Where-Object Source -eq 'MSIX/AppX').Count
+        SuccessfulSources = $successfulSources
+        RegistryCount    = @($deduped | Where-Object Source -eq 'Registry').Count
+        WingetCount      = @($deduped | Where-Object Source -eq 'winget').Count
+        MSIXCount        = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
     }
 
     # Return structured object with inventory array and coverage metadata

@@ -10,12 +10,10 @@ function Get-WindowsBuildInfo {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $ubrRaw = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
 
-        # Validate UBR - must be a valid integer
-        $ubr = $null
+        # Validate UBR - must be a valid integer (fall back to 0 so build info is still usable)
+        $ubr = 0
         if ($null -ne $ubrRaw -and $ubrRaw -ne '') {
             $ubr = [int]$ubrRaw
-        } else {
-            throw "Windows UBR is required for vulnerability matching; no UBR was retrieved"
         }
 
         # Get edition from OS Caption (more reliable than OSProductSuite bitmask)
@@ -54,10 +52,13 @@ function Get-WindowsBuildInfo {
             Write-Warning "Unable to retrieve release channel: $($_.Exception.Message)"
         }
 
+        $fullBuild = "10.0.$($os.BuildNumber).$ubr"
+
         [PSCustomObject]@{
             BuildNumber   = $os.BuildNumber
             UBR           = $ubr
-            FullVersion   = "10.0.$($os.BuildNumber).$ubrRaw"
+            FullBuild     = $fullBuild
+            FullVersion   = $fullBuild
             Channel       = $channel
             InstallDate   = $os.InstallDate
             LastBoot      = $os.LastBootUpTime

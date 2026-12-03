@@ -555,7 +555,7 @@ AddLine ("| CISA KEV | $kevCoverageDesc | Prioritization window, not comprehensi
                     } }
                     coverage = [PSCustomObject]@{
                         totalCount    = $coverage.TotalCount
-                        sources       = $coverage.Sources
+                        sources       = $coverage.SuccessfulSources
                         registryCount = $coverage.RegistryCount
                         wingetCount   = $coverage.WingetCount
                         msixCount     = $coverage.MSIXCount
@@ -748,6 +748,17 @@ limitations = @(
     }
 
     $reportText = $report.ToString()
+
+    # Expose a script-scoped summary so callers (e.g. the entry script) can
+    # derive an exit code without parsing the report text. The public return
+    # remains the report string, preserving the existing contract.
+    $script:LastAuditResult = [PSCustomObject]@{
+        AuditComplete       = $auditComplete
+        CriticalIssues      = $criticalIssues
+        ErrorCount          = $counts.ERROR
+        HasCriticalFindings = ($criticalIssues -gt 0 -or -not $auditComplete)
+    }
+
     $reportText | Out-File -FilePath $OutputPath -Encoding UTF8
     return $reportText
 }
