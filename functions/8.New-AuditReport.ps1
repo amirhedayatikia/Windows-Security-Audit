@@ -1,4 +1,4 @@
-function Collect-AuditData {
+function Get-AuditData {
     <#
     .SYNOPSIS
         Collects all assessment data for the audit report.
@@ -90,7 +90,7 @@ function Collect-AuditData {
     }
 }
 
-function Get-AuditCounts {
+function Get-AuditCount {
     <#
     .SYNOPSIS
         Computes outcome counts from collected audit data.
@@ -895,9 +895,9 @@ function New-AuditReport {
         [string]$Format = 'Markdown'
     )
 
-    # Collect → count → render → write → return
-    $Data = Collect-AuditData -LookbackMonths $LookbackMonths
-    $CountResult = Get-AuditCounts -Data $Data
+    # Collect -> count -> render -> write -> return
+    $Data = Get-AuditData -LookbackMonths $LookbackMonths
+    $CountResult = Get-AuditCount -Data $Data
     $Counts = $CountResult.Counts
     $CriticalIssues = $CountResult.CriticalIssues
 
