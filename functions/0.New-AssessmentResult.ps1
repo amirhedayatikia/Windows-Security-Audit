@@ -39,13 +39,17 @@ function New-AssessmentResult {
     .PARAMETER Items
         Optional array of detailed item objects (e.g., per-volume BitLocker status).
 
-    .PARAMETER Error
+    .PARAMETER SourceError
         Optional error message if the check failed due to an exception.
 
     .OUTPUTS
         PSCustomObject with standardized assessment structure.
     #>
     [CmdletBinding()]
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSUseShouldProcessForStateChangingFunctions', '',
+        Justification = 'Creates an in-memory object without modifying system state'
+    )]
     param(
         [Parameter(Mandatory=$true)][string]$CheckId,
         [Parameter(Mandatory=$true)][string]$Name,
@@ -66,7 +70,7 @@ function New-AssessmentResult {
         [string]$Confidence,
 
         [Parameter()][object[]]$Items = @(),
-        [Parameter()][string]$Error = $null
+        [Parameter()][string]$SourceError = $null
     )
 
     return [PSCustomObject]@{
@@ -81,11 +85,11 @@ function New-AssessmentResult {
         Timestamp  = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
         Confidence = $Confidence
         Items      = $Items
-        Error      = $Error
+        Error      = $SourceError
     }
 }
 
-function Merge-AssessmentCounters {
+function Merge-AssessmentCounter {
     <#
     .SYNOPSIS
         Merges assessment counters from multiple check arrays into a single counter object.
@@ -106,26 +110,30 @@ function Merge-AssessmentCounters {
         [object[]]$Results
     )
 
-    $counters = @{
-        'PASS' = 0
-        'FAIL' = 0
-        'VULNERABLE' = 0
-        'PATCHED' = 0
-        'NOT AFFECTED' = 0
-        'UNKNOWN' = 0
-        'ERROR' = 0
-        'NOT APPLICABLE' = 0
-        'NOT ASSESSED' = 0
-        'REQUIRES ELEVATION' = 0
-    }
-
-    foreach ($r in $Results) {
-        if ($r -and $r.Status -and $counters.ContainsKey($r.Status)) {
-            $counters[$r.Status]++
+    begin {
+        $counters = @{
+            'PASS' = 0
+            'FAIL' = 0
+            'VULNERABLE' = 0
+            'PATCHED' = 0
+            'NOT AFFECTED' = 0
+            'UNKNOWN' = 0
+            'ERROR' = 0
+            'NOT APPLICABLE' = 0
+            'NOT ASSESSED' = 0
+            'REQUIRES ELEVATION' = 0
         }
     }
-
-    return $counters
+    process {
+        foreach ($r in $Results) {
+            if ($r -and $r.Status -and $counters.ContainsKey($r.Status)) {
+                $counters[$r.Status]++
+            }
+        }
+    }
+    end {
+        return $counters
+    }
 }
 
 function Get-CriticalFindingCount {

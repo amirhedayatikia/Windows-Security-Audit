@@ -4,11 +4,12 @@
 Describe "ConvertFrom-WingetUpgradeOutput" {
     BeforeEach {
         # Dot-source internal functions needed by tests
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\6.Get-WingetUpdate.ps1"
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\3.Get-KevVulnerabilityStatus.ps1"
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.Invoke-AuditRestMethod.ps1"
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\4.Compare-Version.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
+        . (Join-Path $repoRoot 'functions\6.Get-WingetUpdate.ps1')
+        . (Join-Path $repoRoot 'functions\3.Get-KevVulnerabilityStatus.ps1')
+        . (Join-Path $repoRoot 'functions\0.Invoke-AuditRestMethod.ps1')
+        . (Join-Path $repoRoot 'functions\4.Compare-Version.ps1')
     }
 
     It 'Distinguishes a successful zero-update scan' {
@@ -74,8 +75,9 @@ Describe "ConvertFrom-WingetUpgradeOutput" {
 
 Describe "Get-WingetUpdate availability check" {
     BeforeEach {
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\6.Get-WingetUpdate.ps1"
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\3.Get-KevVulnerabilityStatus.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\6.Get-WingetUpdate.ps1')
+        . (Join-Path $repoRoot 'functions\3.Get-KevVulnerabilityStatus.ps1')
     }
 
     It 'Returns Unavailable when winget executable is missing' {

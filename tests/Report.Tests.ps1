@@ -4,7 +4,8 @@
 Describe "New-AssessmentResult - MODEL-01" {
     BeforeEach {
         # Dot-source the helper functions
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
     }
 
     It 'Returns all required properties with valid statuses' {
@@ -86,9 +87,10 @@ Describe "New-AssessmentResult - MODEL-01" {
     }
 }
 
-Describe "Merge-AssessmentCounters" {
+Describe "Merge-AssessmentCounter" {
     BeforeEach {
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
     }
 
     It 'Counts each status correctly' {
@@ -99,7 +101,7 @@ Describe "Merge-AssessmentCounters" {
             (New-AssessmentResult -CheckId "4" -Name "D" -Status "UNKNOWN" -Severity "Low" -Summary "s" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "Low")
         )
 
-        $counters = Merge-AssessmentCounters -Results $results
+        $counters = Merge-AssessmentCounter -Results $results
         $counters.PASS | Should -Be 2
         $counters.FAIL | Should -Be 1
         $counters.UNKNOWN | Should -Be 1
@@ -108,7 +110,8 @@ Describe "Merge-AssessmentCounters" {
 
 Describe "Get-CriticalFindingCount" {
     BeforeEach {
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
     }
 
     It 'Sums FAIL, VULNERABLE, ERROR, UNKNOWN, REQUIRES ELEVATION' {
@@ -129,7 +132,8 @@ Describe "Get-CriticalFindingCount" {
 
 Describe "Get-AssessmentOverallStatus" {
     BeforeEach {
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
     }
 
     It 'Returns "Audit incomplete" when auditComplete is false' {
@@ -153,7 +157,8 @@ Describe "Get-AssessmentOverallStatus" {
 
 Describe "New-AuditReport Helpers - REP-01..REP-05" {
     BeforeEach {
-        . "G:\My Drive\My-Projects\Windows-Security-Audit\functions\0.New-AssessmentResult.ps1"
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
 
         $script:mockBuildInfo = [PSCustomObject]@{
             BuildNumber  = 26100
