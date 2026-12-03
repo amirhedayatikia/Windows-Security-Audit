@@ -48,6 +48,9 @@ powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1
 ```powershell
 # Custom output path (LookbackMonths defaults to 0 = all historical KEVs)
 powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\my-report.md" -LookbackMonths 6
+
+# Exit non-zero on critical findings (CI/automation-friendly; default: $true)
+powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -ExitOnCriticalFindings
 ```
 
 ### Import as Module
@@ -92,7 +95,10 @@ Windows-Security-Audit/
 │   ├── 6.Get-WingetUpdate.ps1
 │   ├── 7.Test-SecurityFeature.ps1
 │   ├── 8.New-AuditReport.ps1
-│   └── 9.Get-PendingWindowsUpdate.ps1
+│   ├── 9.Get-PendingWindowsUpdate.ps1
+│   ├── 10.Get-SupportLifecycleStatus.ps1
+│   ├── 11.Get-ReleaseChannelStatus.ps1
+│   └── 12.Get-WingetUpdateStructured.ps1
 ├── .github/workflows/       # CI/CD validation
 ├── SECURITY.md
 └── README.md
@@ -116,6 +122,7 @@ Windows-Security-Audit/
 - **No admin rights required** for most checks (read-only)
 - **Administrator privileges required** for TPM and Secure Boot queries (explicitly reported as REQUIRES ELEVATION)
 - Pester 6+ (optional, for regression tests: `Install-Module -Name Pester -Force -Scope CurrentUser`)
+- CI runs on PowerShell 7 (`pwsh`) and Windows PowerShell 5.1 (`powershell`) to verify the module works on both
 
 ## Installation
 
@@ -146,6 +153,28 @@ This script is **read-only** and performs no system modifications:
 - No telemetry or persistence
 
 See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.
+
+## Tests
+
+Regression tests live under `tests/` and run under Pester 6+:
+
+| Test file | Covers |
+|-----------|--------|
+| `tests/Winget.Tests.ps1` | winget output parsing and availability check |
+| `tests/Report.Tests.ps1` | assessment result model, counters, overall status, report helpers |
+| `tests/Kev.Tests.ps1` | KEV vulnerability status evaluation (KEV-01..KEV-10) |
+| `tests/SecurityFeature.Tests.ps1` | security feature collectors (M3) |
+| `tests/Syntax.Tests.ps1` | syntax validation for all `.ps1`/`.psm1`/`.psd1` files |
+| `tests/Inventory.Tests.ps1` | inventory dedupe/failures (F-15) |
+| `tests/BuildInfo.Tests.ps1` | Windows build info (F-16) |
+| `tests/PendingUpdate.Tests.ps1` | pending Windows Updates / reboot-pending (F-18) |
+
+Run all tests with Pester:
+
+```powershell
+Import-Module Pester -MinimumVersion 6.0
+Invoke-Pester -Path tests
+```
 
 ## Contributing
 

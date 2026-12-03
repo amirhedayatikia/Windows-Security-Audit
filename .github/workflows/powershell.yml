@@ -177,6 +177,101 @@ jobs:
           }
           Write-Host "✓ All Pester tests passed ($totalPassed/$totalCount)"
 
+  powershell-51:
+    name: PowerShell 5.1 Compatibility
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install PSScriptAnalyzer
+        shell: powershell
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            $maxAttempts = 3
+            for ($i = 1; $i -le $maxAttempts; $i++) {
+              try {
+                if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+                  Install-PSResource -Name PSScriptAnalyzer -Repository PSGallery -Scope CurrentUser -TrustRepository -Reinstall -ErrorAction Stop
+                }
+                else {
+                  Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+                  Install-Module -Name PSScriptAnalyzer -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
+                }
+                break
+              }
+              catch {
+                Write-Warning "Attempt $i/$maxAttempts failed: $_"
+                if ($i -eq $maxAttempts) { throw }
+                Start-Sleep -Seconds (5 * $i)
+              }
+            }
+          }
+          Import-Module PSScriptAnalyzer -ErrorAction Stop
+          Get-Command Invoke-ScriptAnalyzer -ErrorAction Stop | Out-Null
+
+      - name: Lint PowerShell module and function files
+        shell: powershell
+        run: |
+          $results = @()
+          $results += Invoke-ScriptAnalyzer -Path win11-cve-audit.psm1 -Severity Error,Warning
+          if (Test-Path functions) {
+            $results += Invoke-ScriptAnalyzer -Path functions -Recurse -Severity Error,Warning
+          }
+          if ($results) {
+            $results | Select-Object RuleName, Severity, File, Line, Message | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+            Write-Error "Linting failed with $($results.Count) issue(s)"
+            exit 1
+          }
+          Write-Host "✓ All module and function files pass linting"
+
+      - name: Syntax validation
+        shell: powershell
+        run: |
+          $failed = @()
+          Get-ChildItem . -Recurse -Include *.ps1,*.psm1,*.psd1 | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            try {
+              [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+              if ($errors -and $errors.Count -gt 0) {
+                $failed += "$($_.FullName): $($errors[0].Message) (line $($errors[0].Extent.StartLineNumber))"
+              }
+            } catch {
+              $failed += "$($_.FullName): $($_.Exception.Message)"
+            }
+          }
+          if ($failed) {
+            Write-Error "Syntax validation failed for: $($failed -join '; ')"
+            exit 1
+          }
+          Write-Host "✓ All module/function scripts parse successfully"
+
+      - name: Run Pester unit tests
+        shell: powershell
+        run: |
+          Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction SilentlyContinue
+          Import-Module Pester -MinimumVersion 6.0 -Force -ErrorAction SilentlyContinue
+
+          Import-Module ./win11-cve-audit.psd1 -Force -ErrorAction Stop
+          . ./functions/6.Get-WingetUpdate.ps1
+          . ./functions/3.Get-KevVulnerabilityStatus.ps1
+
+          $totalPassed = 0
+          $totalFailed = 0
+          $totalCount = 0
+          foreach ($testFile in @('tests\Winget.Tests.ps1', 'tests\Syntax.Tests.ps1', 'tests\Report.Tests.ps1', 'tests\Kev.Tests.ps1', 'tests\SecurityFeature.Tests.ps1', 'tests\Inventory.Tests.ps1', 'tests\BuildInfo.Tests.ps1', 'tests\PendingUpdate.Tests.ps1')) {
+            $result = Invoke-Pester -Path $testFile -Output Detailed -PassThru
+            $totalPassed += $result.PassedCount
+            $totalFailed += $result.FailedCount
+            $totalCount += $result.TotalCount
+          }
+          if ($totalFailed -gt 0) {
+            Write-Error "Pester tests failed: $totalFailed of $totalCount"
+            exit 1
+          }
+          Write-Host "✓ All Pester tests passed ($totalPassed/$totalCount)"
+
   integration-test:
     name: Windows Integration Test
     runs-on: windows-latest
@@ -219,6 +314,26 @@ jobs:
             exit 1
           }
           Write-Host "✓ All 10 report sections present"
+
+          # Report content assertions: key content must be present for a valid audit
+          $requiredContent = @(
+            'Security Posture Score',
+            'Build',
+            'UBR',
+            'Channel',
+            'Architecture'
+          )
+          $missingContent = @()
+          foreach ($item in $requiredContent) {
+            if ($report -notmatch $item) {
+              $missingContent += $item
+            }
+          }
+          if ($missingContent.Count -gt 0) {
+            Write-Error "Report missing content: $($missingContent -join ', ')"
+            exit 1
+          }
+          Write-Host "✓ Report content assertions passed"
           # Guardrail: fail if report contains fatal collector errors
           if ($report -match 'A parameter cannot be found|KEV assessment: ERROR') {
             Write-Error "Integration audit report contains fatal collector errors."
