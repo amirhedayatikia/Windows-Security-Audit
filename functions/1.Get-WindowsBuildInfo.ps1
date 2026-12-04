@@ -19,7 +19,11 @@ function Get-WindowsBuildInfo {
         }
 
         # Build FullBuild: include UBR only when present (avoid "10.0.26100.").
-        $fullBuild = if ($null -ne $ubr) { "10.0.$($os.BuildNumber).$ubr" } else { "10.0.$($os.BuildNumber)" }
+        if ($null -ne $ubr) {
+            $fullBuild = "10.0.$($os.BuildNumber).$ubr"
+        } else {
+            $fullBuild = "10.0.$($os.BuildNumber)"
+        }
 
         # Get edition from OS Caption (more reliable than OSProductSuite bitmask)
         $edition = $null
