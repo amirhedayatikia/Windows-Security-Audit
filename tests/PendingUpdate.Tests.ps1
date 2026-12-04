@@ -1,10 +1,10 @@
 # Test file for Get-PendingWindowsUpdate (F-18: reboot-pending)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, scope isolation means helpers and mock
-# data must be defined inside each It block (see SecurityFeature.Tests.ps1).
+# Under Pester v6 / PowerShell 5.1, scope isolation means helper functions and
+# mock data must be defined inside each It block.
 
 Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
-    # Dot-source the function under test
+    # Dot-source the function under test at Describe level
     $repoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
 
@@ -60,7 +60,10 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
         $script:mockTestPath = @{}
 
-        $result = Get-PendingWindowsUpdate
+        $result = & {
+            Get-PendingWindowsUpdate
+        }
+
         $result.Status | Should -Be 'AFFECTED'
         $result.Items.Count | Should -Be 1
         $result.Items[0].KB | Should -Be 'KB5066835'
@@ -107,7 +110,10 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
         $script:mockTestPath = @{}
 
-        $result = Get-PendingWindowsUpdate
+        $result = & {
+            Get-PendingWindowsUpdate
+        }
+
         $result.Status | Should -Be 'NOT AFFECTED'
         $result.Items.Count | Should -Be 0
     }
@@ -146,7 +152,10 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         } -Force
         $script:mockSession = $mockSession
 
-        $result = Get-PendingWindowsUpdate
+        $result = & {
+            Get-PendingWindowsUpdate
+        }
+
         $result.Status | Should -Be 'ERROR'
         $result.Error | Should -Not -BeNullOrEmpty
     }
@@ -191,7 +200,10 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $true }
         $script:mockTestPath = @{}
 
-        $result = Get-PendingWindowsUpdate
+        $result = & {
+            Get-PendingWindowsUpdate
+        }
+
         $result.PendingReboot | Should -Be $true
     }
 
@@ -237,7 +249,10 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending' = $true
         }
 
-        $result = Get-PendingWindowsUpdate
+        $result = & {
+            Get-PendingWindowsUpdate
+        }
+
         $result.PendingReboot | Should -Be $true
     }
 }
