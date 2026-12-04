@@ -1,7 +1,8 @@
 # Test file for Get-WindowsBuildInfo (F-16: build info)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, shadow functions must use global: scope
-# and mock data must be set in $script: variables inside each It block.
+# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
+# (see Kev.Tests.ps1). function global: shadows do NOT work due to scope
+# isolation. Use Mock for all cmdlet replacement.
 
 Describe "Get-WindowsBuildInfo - F-16 Build Info" {
     # Dot-source the function under test and its dependency
@@ -17,27 +18,23 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             InstallDate   = '20260101000000.000000+***'
             LastBootUpTime = '20260102000000.000000+***'
         }
-        function global:Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            $script:mockCimInstance[$ClassName]
-        }
-        function global:Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockItemProperty[$Path]
-        }
-        function global:Get-ReleaseChannelStatus {
-            param($ErrorAction)
-            $script:mockReleaseChannel
-        }
 
-        $script:mockCimInstance = @{
-            'Win32_OperatingSystem'   = $os
-            'Win32_Processor'         = @([PSCustomObject]@{ Architecture = 9 })
+        Mock Get-CimInstance {
+            param($ClassName, $ErrorAction)
+            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
+            if ($ClassName -eq 'Win32_Processor') {
+                return @([PSCustomObject]@{ Architecture = 9 })
+            }
+            return $null
         }
-        $script:mockItemProperty = @{
-            'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' = [PSCustomObject]@{ UBR = 33828 }
+        Mock Get-ItemProperty {
+            param($Path, $ErrorAction)
+            if ($Path -like '*CurrentVersion*') {
+                return [PSCustomObject]@{ UBR = 33828 }
+            }
+            return $null
         }
-        $script:mockReleaseChannel = [PSCustomObject]@{ Channel = 'Release' }
+        Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Release' } }
 
         $result = Get-WindowsBuildInfo
         $result.BuildNumber | Should -Be 26100
@@ -57,27 +54,23 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             InstallDate   = '20260101000000.000000+***'
             LastBootUpTime = '20260102000000.000000+***'
         }
-        function global:Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            $script:mockCimInstance[$ClassName]
-        }
-        function global:Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockItemProperty[$Path]
-        }
-        function global:Get-ReleaseChannelStatus {
-            param($ErrorAction)
-            $script:mockReleaseChannel
-        }
 
-        $script:mockCimInstance = @{
-            'Win32_OperatingSystem'   = $os
-            'Win32_Processor'         = @([PSCustomObject]@{ Architecture = 9 })
+        Mock Get-CimInstance {
+            param($ClassName, $ErrorAction)
+            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
+            if ($ClassName -eq 'Win32_Processor') {
+                return @([PSCustomObject]@{ Architecture = 9 })
+            }
+            return $null
         }
-        $script:mockItemProperty = @{
-            'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' = [PSCustomObject]@{ UBR = $null }
+        Mock Get-ItemProperty {
+            param($Path, $ErrorAction)
+            if ($Path -like '*CurrentVersion*') {
+                return [PSCustomObject]@{ UBR = $null }
+            }
+            return $null
         }
-        $script:mockReleaseChannel = [PSCustomObject]@{ Channel = 'Release' }
+        Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Release' } }
 
         $result = Get-WindowsBuildInfo
         $result.FullBuild | Should -Be '10.0.26100'
@@ -93,27 +86,23 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             InstallDate   = '20260101000000.000000+***'
             LastBootUpTime = '20260102000000.000000+***'
         }
-        function global:Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            $script:mockCimInstance[$ClassName]
-        }
-        function global:Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockItemProperty[$Path]
-        }
-        function global:Get-ReleaseChannelStatus {
-            param($ErrorAction)
-            $script:mockReleaseChannel
-        }
 
-        $script:mockCimInstance = @{
-            'Win32_OperatingSystem'   = $os
-            'Win32_Processor'         = @([PSCustomObject]@{ Architecture = 9 })
+        Mock Get-CimInstance {
+            param($ClassName, $ErrorAction)
+            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
+            if ($ClassName -eq 'Win32_Processor') {
+                return @([PSCustomObject]@{ Architecture = 9 })
+            }
+            return $null
         }
-        $script:mockItemProperty = @{
-            'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' = [PSCustomObject]@{ UBR = 33828 }
+        Mock Get-ItemProperty {
+            param($Path, $ErrorAction)
+            if ($Path -like '*CurrentVersion*') {
+                return [PSCustomObject]@{ UBR = 33828 }
+            }
+            return $null
         }
-        $script:mockReleaseChannel = [PSCustomObject]@{ Channel = 'Dev' }
+        Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Dev' } }
 
         $result = Get-WindowsBuildInfo
         $result.Channel | Should -Be 'Dev'
