@@ -8,6 +8,32 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
     }
 
+    # Shadow New-Object globally so it is visible inside dot-sourced functions.
+    function global:New-Object {
+        param($TypeName, $ErrorAction)
+        if ($TypeName -eq 'Microsoft.Update.Session') {
+            $script:mockSession
+        }
+        elseif ($TypeName -eq 'Microsoft.Update.SystemInfo') {
+            $script:mockSystemInfo
+        }
+        else {
+            $null
+        }
+    }
+
+    # Shadow Test-Path globally for registry fallback tests.
+    function global:Test-Path {
+        param($Path, $ErrorAction)
+        $script:mockTestPath[$Path]
+    }
+
+    BeforeEach {
+        $script:mockSession = $null
+        $script:mockSystemInfo = $null
+        $script:mockTestPath = @{}
+    }
+
     It 'Returns AFFECTED with pending updates when IUpdateSearcher finds applicable updates' {
         $mockUpdate = [PSCustomObject]@{
             Title                 = 'Cumulative Update for Windows 11'
@@ -21,35 +47,21 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             Identity              = [PSCustomObject]@{ UpdateID = 'GUID-1' }
             LastDeploymentChangeTime = '2026-01-01'
         }
-        $mockSearcher = [PSCustomObject]@{
-            Search = $null
-        }
-        # Build a search result object with Updates collection and ResultCode
         $searchResult = [PSCustomObject]@{
             ResultCode = 2
             Updates    = @($mockUpdate)
         }
+        $mockSearcher = [PSCustomObject]@{}
         $mockSearcher | Add-Member -MemberType ScriptMethod -Name Search -Value {
             param($criteria)
             return $searchResult
         } -Force
-
-        $mockSession = [PSCustomObject]@{
-            CreateUpdateSearcher = $null
-        }
+        $mockSession = [PSCustomObject]@{}
         $mockSession | Add-Member -MemberType ScriptMethod -Name CreateUpdateSearcher -Value {
             return $mockSearcher
         } -Force
-
-        # Reboot NOT required
-        $mockSysInfo = [PSCustomObject]@{ RebootRequired = $false }
-
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $mockSysInfo }
-            return $null
-        }
+        $script:mockSession = $mockSession
+        $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'AFFECTED'
@@ -63,29 +75,17 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             ResultCode = 2
             Updates    = @()
         }
-        $mockSearcher = [PSCustomObject]@{
-            Search = $null
-        }
+        $mockSearcher = [PSCustomObject]@{}
         $mockSearcher | Add-Member -MemberType ScriptMethod -Name Search -Value {
             param($criteria)
             return $searchResult
         } -Force
-
-        $mockSession = [PSCustomObject]@{
-            CreateUpdateSearcher = $null
-        }
+        $mockSession = [PSCustomObject]@{}
         $mockSession | Add-Member -MemberType ScriptMethod -Name CreateUpdateSearcher -Value {
             return $mockSearcher
         } -Force
-
-        $mockSysInfo = [PSCustomObject]@{ RebootRequired = $false }
-
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $mockSysInfo }
-            return $null
-        }
+        $script:mockSession = $mockSession
+        $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'NOT AFFECTED'
@@ -93,26 +93,16 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
     }
 
     It 'Returns ERROR when the Windows Update scan fails' {
-        $mockSearcher = [PSCustomObject]@{
-            Search = $null
-        }
+        $mockSearcher = [PSCustomObject]@{}
         $mockSearcher | Add-Member -MemberType ScriptMethod -Name Search -Value {
             param($criteria)
             throw 'Search failed'
         } -Force
-
-        $mockSession = [PSCustomObject]@{
-            CreateUpdateSearcher = $null
-        }
+        $mockSession = [PSCustomObject]@{}
         $mockSession | Add-Member -MemberType ScriptMethod -Name CreateUpdateSearcher -Value {
             return $mockSearcher
         } -Force
-
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $mockSession }
-            return $null
-        }
+        $script:mockSession = $mockSession
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'ERROR'
@@ -124,29 +114,17 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             ResultCode = 2
             Updates    = @()
         }
-        $mockSearcher = [PSCustomObject]@{
-            Search = $null
-        }
+        $mockSearcher = [PSCustomObject]@{}
         $mockSearcher | Add-Member -MemberType ScriptMethod -Name Search -Value {
             param($criteria)
             return $searchResult
         } -Force
-
-        $mockSession = [PSCustomObject]@{
-            CreateUpdateSearcher = $null
-        }
+        $mockSession = [PSCustomObject]@{}
         $mockSession | Add-Member -MemberType ScriptMethod -Name CreateUpdateSearcher -Value {
             return $mockSearcher
         } -Force
-
-        $mockSysInfo = [PSCustomObject]@{ RebootRequired = $true }
-
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $mockSysInfo }
-            return $null
-        }
+        $script:mockSession = $mockSession
+        $script:mockSystemInfo = [PSCustomObject]@{ RebootRequired = $true }
 
         $result = Get-PendingWindowsUpdate
         $result.PendingReboot | Should -Be $true
@@ -158,33 +136,18 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             ResultCode = 2
             Updates    = @()
         }
-        $mockSearcher = [PSCustomObject]@{
-            Search = $null
-        }
+        $mockSearcher = [PSCustomObject]@{}
         $mockSearcher | Add-Member -MemberType ScriptMethod -Name Search -Value {
             param($criteria)
             return $searchResult
         } -Force
-
-        $mockSession = [PSCustomObject]@{
-            CreateUpdateSearcher = $null
-        }
+        $mockSession = [PSCustomObject]@{}
         $mockSession | Add-Member -MemberType ScriptMethod -Name CreateUpdateSearcher -Value {
             return $mockSearcher
         } -Force
-
-        # SystemInfo COM throws -> falls back to registry
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { throw 'COM not available' }
-            return $null
-        }
-        Mock Test-Path {
-            param($Path, $ErrorAction)
-            if ($Path -like '*RebootPending') { return $true }
-            return $false
-        }
+        $script:mockSession = $mockSession
+        $script:mockSystemInfo = $null
+        $script:mockTestPath['HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'] = $true
 
         $result = Get-PendingWindowsUpdate
         $result.PendingReboot | Should -Be $true

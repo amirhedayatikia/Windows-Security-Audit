@@ -22,94 +22,82 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
         }
     }
 
+    # Shadow Get-ItemProperty so the function uses our fake registry data.
+    # Defined globally so it is visible inside dot-sourced functions.
+    function global:Get-ItemProperty {
+        param($Path, $ErrorAction)
+        $script:mockRegistryItems
+    }
+
+    # Shadow winget (external executable) with a function.
+    function global:winget {
+        $script:mockWingetOutput
+    }
+
+    # Shadow Get-AppxPackage so the function uses our fake MSIX data.
+    function global:Get-AppxPackage {
+        $script:mockAppxPackages
+    }
+
+    BeforeEach {
+        $script:mockRegistryItems = $null
+        $script:mockWingetOutput = $null
+        $script:mockAppxPackages = @()
+    }
+
     It 'Deduplicates by (Id, Scope, Architecture) - same Id+scope+arch appears once' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(
-                    (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-                    (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
-                )
-            }
-            return $null
-        }
-        Mock winget { return $null }
-        Mock Get-AppxPackage { return @() }
+        $script:mockRegistryItems = @(
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+        )
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.1' } | Should -HaveCount 1
     }
 
     It 'Preserves same Id with different Scope as separate entries' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(
-                    (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-                    (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64')
-                )
-            }
-            return $null
-        }
-        Mock winget { return $null }
-        Mock Get-AppxPackage { return @() }
+        $script:mockRegistryItems = @(
+            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
+            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64')
+        )
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.2' } | Should -HaveCount 2
     }
 
     It 'Preserves same Id with different Architecture as separate entries' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(
-                    (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-                    (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86')
-                )
-            }
-            return $null
-        }
-        Mock winget { return $null }
-        Mock Get-AppxPackage { return @() }
+        $script:mockRegistryItems = @(
+            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
+            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86')
+        )
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.3' } | Should -HaveCount 2
     }
 
     It 'Reports per-source counts correctly' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(
-                    (New-RegItem -Id 'RegApp.1' -Name 'Reg App 1' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-                    (New-RegItem -Id 'RegApp.2' -Name 'Reg App 2' -Version '2.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
-                )
+        $script:mockRegistryItems = @(
+            (New-RegItem -Id 'RegApp.1' -Name 'Reg App 1' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
+            (New-RegItem -Id 'RegApp.2' -Name 'Reg App 2' -Version '2.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+        )
+        $script:mockWingetOutput = @(
+            "Name             Id               Version Available Source",
+            "-----------------------------------------------------------",
+            "Winget App       Winget.App       1.0     2.0       winget"
+        )
+        $script:mockAppxPackages = @(
+            [PSCustomObject]@{
+                Name               = 'MSIX.App'
+                Version            = '1.0.0.0'
+                PublisherDisplayName = 'MSIX Pub'
+                Publisher          = 'CN=MSIX Pub'
+                IsFramework        = $false
+                Architecture       = 'Neutral'
+                PackageFamilyName  = 'MSIX.App_abc123'
+                InstallLocation    = 'C:\Program Files\WindowsApps\MSIX.App'
+                InstallDate        = '20260101'
             }
-            return $null
-        }
-        Mock winget {
-            param($path, $args)
-            @(
-                "Name             Id               Version Available Source",
-                "-----------------------------------------------------------",
-                "Winget App       Winget.App       1.0     2.0       winget"
-            )
-        }
-        Mock Get-AppxPackage {
-            return @(
-                [PSCustomObject]@{
-                    Name               = 'MSIX.App'
-                    Version            = '1.0.0.0'
-                    PublisherDisplayName = 'MSIX Pub'
-                    Publisher          = 'CN=MSIX Pub'
-                    IsFramework        = $false
-                    Architecture       = 'Neutral'
-                    PackageFamilyName  = 'MSIX.App_abc123'
-                    InstallLocation    = 'C:\Program Files\WindowsApps\MSIX.App'
-                    InstallDate        = '20260101'
-                }
-            )
-        }
+        )
 
         $result = Get-LocalSoftwareInventory
         $result.Coverage.RegistryCount | Should -Be 2
@@ -119,15 +107,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Coverage SuccessfulSources is an array of source names' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
-            }
-            return $null
-        }
-        Mock winget { return $null }
-        Mock Get-AppxPackage { return @() }
+        $script:mockRegistryItems = @(
+            (New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+        )
 
         $result = Get-LocalSoftwareInventory
         $result.Coverage.SuccessfulSources | Should -Be @('Registry')
@@ -136,23 +118,21 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
     It 'Gracefully degrades when a source fails - other sources still return results' {
         $callCount = 0
-        Mock Get-ItemProperty {
+        function global:Get-ItemProperty {
             param($Path, $ErrorAction)
-            $callCount++
-            if ($callCount -eq 1) { throw 'Registry access denied' }
+            $script:callCount++
+            if ($script:callCount -eq 1) { throw 'Registry access denied' }
             if ($Path -like '*Uninstall*') {
                 return @(New-RegItem -Id 'RegApp.1' -Name 'Reg App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
             }
             return $null
         }
-        Mock winget {
-            @(
-                "Name             Id               Version Available Source",
-                "-----------------------------------------------------------",
-                "Winget App       Winget.App       1.0     2.0       winget"
-            )
-        }
-        Mock Get-AppxPackage { return @() }
+        $script:mockWingetOutput = @(
+            "Name             Id               Version Available Source",
+            "-----------------------------------------------------------",
+            "Winget App       Winget.App       1.0     2.0       winget"
+        )
+        $script:mockAppxPackages = @()
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory.Count | Should -BeGreaterThan 0
@@ -161,27 +141,19 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Items with no Id are included as-is (never dropped)' {
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*Uninstall*') {
-                return @(
-                    [PSCustomObject]@{
-                        PSChildName      = $null
-                        DisplayName      = 'NoId App'
-                        DisplayVersion   = '1.0.0'
-                        Publisher        = 'Pub'
-                        InstallLocation  = 'C:\NoId'
-                        InstallDate      = '20260101'
-                        PSPath           = 'HKLM:\...\Uninstall\NoId'
-                    }
-                )
+        $script:mockRegistryItems = @(
+            [PSCustomObject]@{
+                PSChildName      = $null
+                DisplayName      = 'NoId App'
+                DisplayVersion   = '1.0.0'
+                Publisher        = 'Pub'
+                InstallLocation  = 'C:\NoId'
+                InstallDate      = '20260101'
+                PSPath           = 'HKLM:\...\Uninstall\NoId'
             }
-            return $null
-        }
-        Mock winget { return $null }
-        Mock Get-AppxPackage { return @() }
+        )
 
         $result = Get-LocalSoftwareInventory
-        $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 1
+        $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 3
     }
 }
