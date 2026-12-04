@@ -2,14 +2,12 @@
 # Pester is imported by the test runner (CI workflow)
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
-    BeforeAll {
-        # Dot-source the function under test
-        $repoRoot = Split-Path -Parent $PSScriptRoot
-        . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
-    }
+    # Dot-source the function under test
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
 
-    # Helper to build a fake registry uninstall item
-    function New-RegItem {
+    # Helper to build a fake registry uninstall item (global scope so It blocks can see it under Pester v6/PS 5.1)
+    function global:New-RegItem {
         param([string]$Id, [string]$Name, [string]$Version, [string]$Publisher, [string]$Scope, [string]$Arch)
         [PSCustomObject]@{
             PSChildName      = $Id
@@ -117,7 +115,7 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Gracefully degrades when a source fails - other sources still return results' {
-        $callCount = 0
+        $script:callCount = 0
         function global:Get-ItemProperty {
             param($Path, $ErrorAction)
             $script:callCount++

@@ -23,6 +23,7 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
 
     # Shadow Get-ReleaseChannelStatus globally.
     function global:Get-ReleaseChannelStatus {
+        param($ErrorAction)
         $script:mockReleaseChannel
     }
 
@@ -67,9 +68,9 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
         $script:mockItemProperty['HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'] = [PSCustomObject]@{ UBR = $null }
 
         $result = Get-WindowsBuildInfo
-        $result.FullBuild | Should -Be '10.0.26100.0'
-        $result.FullVersion | Should -Be '10.0.26100.0'
-        $result.UBR | Should -Be 0
+        $result.FullBuild | Should -Be '10.0.26100'
+        $result.FullVersion | Should -Be '10.0.26100'
+        $result.UBR | Should -BeNull
     }
 
     It 'Detects release channel via Get-ReleaseChannelStatus' {

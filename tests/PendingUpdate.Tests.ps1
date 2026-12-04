@@ -9,12 +9,18 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
     }
 
     # Shadow New-Object globally so it is visible inside dot-sourced functions.
+    # The production code calls New-Object -ComObject "..." so we accept -ComObject.
     function global:New-Object {
-        param($TypeName, $ErrorAction)
-        if ($TypeName -eq 'Microsoft.Update.Session') {
+        param(
+            $ComObject,
+            $TypeName,
+            $ErrorAction
+        )
+        $typeName = if ($ComObject) { $ComObject } else { $TypeName }
+        if ($typeName -eq 'Microsoft.Update.Session') {
             $script:mockSession
         }
-        elseif ($TypeName -eq 'Microsoft.Update.SystemInfo') {
+        elseif ($typeName -eq 'Microsoft.Update.SystemInfo') {
             $script:mockSystemInfo
         }
         else {

@@ -10,11 +10,16 @@ function Get-WindowsBuildInfo {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $ubrRaw = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
 
-        # Validate UBR - must be a valid integer (fall back to 0 so build info is still usable)
-        $ubr = 0
+        # Validate UBR - must be a valid integer. Missing UBR is $null (not 0) so that
+        # callers can distinguish "UBR retrieved" from "UBR unavailable" and mark the
+        # audit incomplete instead of fabricating a build like 10.0.26100.0.
+        $ubr = $null
         if ($null -ne $ubrRaw -and $ubrRaw -ne '') {
             $ubr = [int]$ubrRaw
         }
+
+        # Build FullBuild: include UBR only when present (avoid "10.0.26100.").
+        $fullBuild = if ($null -ne $ubr) { "10.0.$($os.BuildNumber).$ubr" } else { "10.0.$($os.BuildNumber)" }
 
         # Get edition from OS Caption (more reliable than OSProductSuite bitmask)
         $edition = $null

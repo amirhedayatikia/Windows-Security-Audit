@@ -25,19 +25,44 @@ function Get-AuditData {
     $windowStart = $auditDate.AddMonths(-1 * [Math]::Abs($LookbackMonths))
 
     # --- Collect all assessment data ---
+    $collectionFailures = @()
+
     $build = Get-WindowsBuildInfo -ErrorAction SilentlyContinue
+    if (-not $build) {
+        $collectionFailures += 'Build info unavailable'
+    }
+
     $features = Test-SecurityFeature -ErrorAction SilentlyContinue
+    if (-not $features -or $features.Count -eq 0) {
+        $collectionFailures += 'Security features unavailable'
+    }
+
     $inv = Get-LocalSoftwareInventory -ErrorAction SilentlyContinue
     $apps = if ($inv) { $inv.Inventory | Sort-Object Name } else { @() }
     $coverage = if ($inv) { $inv.Coverage } else { $null }
-    $wu = Get-PendingWindowsUpdate -ErrorAction SilentlyContinue
-    $updates = Get-WingetUpdate -ErrorAction SilentlyContinue
+    if (-not $apps) {
+        $collectionFailures += 'Application inventory unavailable'
+    }
 
-    # KEV collection
+    $wu = Get-PendingWindowsUpdate -ErrorAction SilentlyContinue
+    if (-not $wu) {
+        $collectionFailures += 'Windows Update unavailable'
+    }
+
+    $updates = Get-WingetUpdate -ErrorAction SilentlyContinue
+    if (-not $updates) {
+        $collectionFailures += 'Winget updates unavailable'
+    }
+
+    # KEV collection - skipped silently when build/UBR missing; mark incomplete.
     $kevStatus = @()
     $kevError = $null
     $auditComplete = $true
-    if ($build -and -not [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -and $null -ne $build.UBR) {
+    if (-not $build -or [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -or $null -eq $build.UBR) {
+        $kevError = 'KEV skipped: Windows build number or UBR unavailable'
+        $collectionFailures += $kevError
+        $auditComplete = $false
+    } else {
         try {
             $isServer = [bool]($build.OSCaption -match 'Server')
             $kevParams = @{
@@ -51,6 +76,7 @@ function Get-AuditData {
         } catch {
             $kevError = $_.Exception.Message
             $kevStatus = @()
+            $collectionFailures += "KEV catalog check failed: $kevError"
             $auditComplete = $false
         }
     }
@@ -59,6 +85,7 @@ function Get-AuditData {
     $wingetError = $null
     if ($updates -and $updates.Status -in @('ExecutionFailed','SourceError','ParseError','Unavailable','Unknown')) {
         $wingetError = $updates.Reason
+        $collectionFailures += "Winget update check failed: $wingetError"
         $auditComplete = $false
     }
 
@@ -66,6 +93,7 @@ function Get-AuditData {
     $wuError = $null
     if ($wu -and $wu.Status -eq 'ERROR') {
         $wuError = $wu.Error
+        $collectionFailures += "Windows Update check failed: $wuError"
         $auditComplete = $false
     }
 
@@ -73,20 +101,21 @@ function Get-AuditData {
     $moduleVersion = try { (Get-Module win11-cve-audit -ListAvailable).Version.ToString() } catch { '1.2.0' }
 
     return [PSCustomObject]@{
-        AuditDate     = $auditDate
-        WindowStart   = $windowStart
-        Build         = $build
-        Features      = $features
-        Apps          = $apps
-        Coverage      = $coverage
-        Wu            = $wu
-        KevStatus     = $kevStatus
-        KevError      = $kevError
-        AuditComplete = $auditComplete
-        WingetError   = $wingetError
-        WuError       = $wuError
-        Updates       = $updates
-        ModuleVersion = $moduleVersion
+        AuditDate            = $auditDate
+        WindowStart          = $windowStart
+        Build                = $build
+        Features             = $features
+        Apps                 = $apps
+        Coverage             = $coverage
+        Wu                   = $wu
+        KevStatus            = $kevStatus
+        KevError             = $kevError
+        AuditComplete        = $auditComplete
+        WingetError          = $wingetError
+        WuError              = $wuError
+        Updates              = $updates
+        CollectionFailures   = $collectionFailures
+        ModuleVersion        = $moduleVersion
     }
 }
 
@@ -101,7 +130,7 @@ function Get-AuditCount {
         critical issues count.
 
     .PARAMETER Data
-        Data object from Collect-AuditData.
+        Data object from Get-AuditData.
 
     .OUTPUTS
         PSCustomObject with Counts (hashtable) and CriticalIssues (int).
@@ -185,7 +214,7 @@ function Write-AuditReportMarkdown {
         Windows Updates, coverage/limitations, data sources, and remediation.
 
     .PARAMETER Data
-        Data object from Collect-AuditData.
+        Data object from Get-AuditData.
 
     .PARAMETER Counts
         Counts hashtable from Get-AuditCounts.
@@ -596,7 +625,7 @@ function Write-AuditReportJson {
         report following schema win11-cve-audit-report-v1.
 
     .PARAMETER Data
-        Data object from Collect-AuditData.
+        Data object from Get-AuditData.
 
     .PARAMETER Counts
         Counts hashtable from Get-AuditCounts.
