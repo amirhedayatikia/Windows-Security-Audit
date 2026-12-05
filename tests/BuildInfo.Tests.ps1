@@ -1,16 +1,17 @@
 # Test file for Get-WindowsBuildInfo (F-16: build info)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
-# (see Kev.Tests.ps1). Get-WindowsBuildInfo delegates to wrapper functions
-# (Get-LocalSoftwareBuildInfoOS, Get-LocalSoftwareBuildInfoProcessor,
-# Get-LocalSoftwareBuildInfoUBR) so tests can Mock those instead of built-in
-# cmdlets.
+# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
+# when dot-sourced at BeforeAll level (see Kev.Tests.ps1 pattern).
+# Get-WindowsBuildInfo delegates to wrapper functions so tests can Mock
+# those instead of built-in cmdlets.
 
 Describe "Get-WindowsBuildInfo - F-16 Build Info" {
-    # Dot-source the function under test (includes wrapper functions)
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    . (Join-Path $repoRoot 'functions\1.Get-WindowsBuildInfo.ps1')
-    . (Join-Path $repoRoot 'functions\11.Get-ReleaseChannelStatus.ps1')
+    BeforeAll {
+        # Dot-source the function under test (includes wrapper functions)
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\1.Get-WindowsBuildInfo.ps1')
+        . (Join-Path $repoRoot 'functions\11.Get-ReleaseChannelStatus.ps1')
+    }
 
     It 'Returns FullBuild and FullVersion from OS build number and UBR' {
         $os = [PSCustomObject]@{

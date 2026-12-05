@@ -1,14 +1,16 @@
 # Test file for Get-PendingWindowsUpdate (F-18: reboot-pending)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
-# (see Kev.Tests.ps1). Get-PendingWindowsUpdate delegates to wrapper functions
-# (Get-WindowsUpdateSession, Get-WindowsUpdateSystemInfo, Test-RebootPendingRegistryPath)
-# so tests can Mock those instead of New-Object -ComObject / Test-Path.
+# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
+# when dot-sourced at BeforeAll level (see Kev.Tests.ps1 pattern).
+# Get-PendingWindowsUpdate delegates to wrapper functions so tests can Mock
+# those instead of New-Object -ComObject / Test-Path.
 
 Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
-    # Dot-source the function under test (includes wrapper functions)
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
+    BeforeAll {
+        # Dot-source the function under test (includes wrapper functions)
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
+    }
 
     It 'Returns AFFECTED with pending updates when IUpdateSearcher finds applicable updates' {
         $mockUpdate = [PSCustomObject]@{

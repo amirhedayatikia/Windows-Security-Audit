@@ -1,15 +1,16 @@
 # Test file for Get-LocalSoftwareInventory (F-15: inventory dedupe/failures)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
-# (see Kev.Tests.ps1). Get-LocalSoftwareInventory delegates to wrapper
-# functions (Get-LocalSoftwareInventoryRegistry, Get-LocalSoftwareInventoryWinget,
-# Get-LocalSoftwareInventoryAppx) so tests can Mock those instead of built-in
-# cmdlets or external executables.
+# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
+# when dot-sourced at BeforeAll level (see Kev.Tests.ps1 pattern).
+# Get-LocalSoftwareInventory delegates to wrapper functions so tests can Mock
+# those instead of built-in cmdlets / external executables.
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
-    # Dot-source the function under test (includes wrapper functions)
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
+    BeforeAll {
+        # Dot-source the function under test (includes wrapper functions)
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
+    }
 
     # Helper to build a fake registry uninstall item
     function global:New-RegItem {
