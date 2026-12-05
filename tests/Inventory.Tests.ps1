@@ -5,9 +5,9 @@
 # Get-LocalSoftwareInventory delegates to wrapper functions so tests can Mock
 # those instead of built-in cmdlets / external executables.
 #
-# IMPORTANT: Get-LocalSoftwareInventory calls Get-LocalSoftwareInventoryRegistry
-# once per registry path (3 paths). The mock must return only items matching
-# the requested path, otherwise items are duplicated across paths.
+# Get-LocalSoftwareInventoryRegistry is called once with all registry paths.
+# The mock returns items tagged with SourcePath so Get-LocalSoftwareInventory
+# can map each item back to its source path/scope/architecture.
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     BeforeAll {
@@ -18,7 +18,7 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
     # Helper to build a fake registry uninstall item
     function global:New-RegItem {
-        param([string]$Id, [string]$Name, [string]$Version, [string]$Publisher, [string]$Scope, [string]$Arch)
+        param([string]$Id, [string]$Name, [string]$Version, [string]$Publisher, [string]$Scope, [string]$Arch, [string]$Path)
         [PSCustomObject]@{
             PSChildName      = $Id
             DisplayName      = $Name
@@ -26,21 +26,23 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             Publisher        = $Publisher
             InstallLocation  = "C:\Program Files\$Name"
             InstallDate      = '20260101'
-            PSPath           = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$Id"
+            PSPath           = $Path
+            SourcePath       = $Path
         }
     }
 
     It 'Deduplicates by (Id, Scope, Architecture) - same Id+scope+arch appears once' {
+        $pathHKLM  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1'
+        $pathHKLMx = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1'
+
         $mockRegistryItems = @(
-            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM),
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLMx)
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -50,16 +52,17 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Preserves same Id with different Scope as separate entries' {
+        $pathHKLM  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.2'
+        $pathHKCU  = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.2'
+
         $mockRegistryItems = @(
-            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64')
+            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM),
+            (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64' -Path $pathHKCU)
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -69,16 +72,17 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Preserves same Id with different Architecture as separate entries' {
+        $pathHKLMx64 = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.3'
+        $pathHKLMx86 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.3'
+
         $mockRegistryItems = @(
-            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86')
+            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLMx64),
+            (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86' -Path $pathHKLMx86)
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -88,9 +92,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Reports per-source counts correctly' {
+        $pathHKLM  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RegApp.1'
+        $pathHKLMx = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\RegApp.2'
+
         $mockRegistryItems = @(
-            (New-RegItem -Id 'RegApp.1' -Name 'Reg App 1' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
-            (New-RegItem -Id 'RegApp.2' -Name 'Reg App 2' -Version '2.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+            (New-RegItem -Id 'RegApp.1' -Name 'Reg App 1' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM),
+            (New-RegItem -Id 'RegApp.2' -Name 'Reg App 2' -Version '2.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLMx)
         )
         $mockWingetOutput = @(
             "Name             Id               Version Available Source",
@@ -113,9 +120,7 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $mockWingetOutput }
         Mock Get-LocalSoftwareInventoryAppx     { $mockAppxPackages }
@@ -128,15 +133,15 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Coverage SuccessfulSources is an array of source names' {
+        $pathHKLM  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CovApp.1'
+
         $mockRegistryItems = @(
-            (New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
+            (New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM)
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -164,28 +169,28 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Items with no Id are included as-is (never dropped)' {
+        $pathHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NoId'
+
         $mockRegistryItems = @(
             [PSCustomObject]@{
                 PSChildName      = $null
+                SourcePath       = $pathHKLM
                 DisplayName      = 'NoId App'
                 DisplayVersion   = '1.0.0'
                 Publisher        = 'Pub'
                 InstallLocation  = 'C:\NoId'
                 InstallDate      = '20260101'
-                PSPath           = 'HKLM:\...\Uninstall\NoId'
             }
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $path = $Paths[0]
-            $prefix = $path -replace '\*$', ''
-            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+            $mockRegistryItems
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
-        $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 3
+        $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 1
     }
 }
