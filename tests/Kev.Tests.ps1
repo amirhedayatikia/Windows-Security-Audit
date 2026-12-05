@@ -674,4 +674,159 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $vulnResult[0].Status | Should -Be 'VULNERABLE'
         $vulnResult[0].FixedBuild | Should -Be '10.0.26100.9711'
     }
+
+    It 'KEV-15: Shared servicing branch fallback resolves 26300 against 26100/26200 by UBR with Medium confidence' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-68820"
+                    vulnerabilityName          = "Microsoft Windows AFD Use-After-Free"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-08-11"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product    = "Windows 11 Version 24H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 7.0
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5121003"; fixedBuildNumber = "10.0.26100.9168" }
+                    )
+                },
+                @{
+                    product    = "Windows 11 Version 25H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 7.0
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5121003"; fixedBuildNumber = "10.0.26200.9168" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        # Higher UBR on 26300 -> PATCHED with Medium confidence, prefers closer sibling 26200
+        $patched26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $resPatched = Get-KevVulnerabilityStatus -BuildInfo $patched26300 -LookbackMonths 0
+        $resPatched.Count | Should -Be 1
+        $resPatched[0].Status | Should -Be 'PATCHED'
+        $resPatched[0].Confidence | Should -Be 'Medium'
+        $resPatched[0].FixedBuild | Should -Be '10.0.26200.9168'
+        $resPatched[0].KB | Should -Be 'KB5121003'
+        $resPatched[0].ConfidenceReason | Should -Match 'Shared servicing branch'
+
+        # Lower UBR on 26300 -> VULNERABLE (proves UBR-only comparison, not naive [version] comparison)
+        $vuln26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9000; FullBuild = "10.0.26300.9000" }
+        $resVuln = Get-KevVulnerabilityStatus -BuildInfo $vuln26300 -LookbackMonths 0
+        $resVuln.Count | Should -Be 1
+        $resVuln[0].Status | Should -Be 'VULNERABLE'
+        $resVuln[0].Confidence | Should -Be 'Medium'
+        $resVuln[0].FixedBuild | Should -Be '10.0.26200.9168'
+    }
+
+    It 'KEV-16: Shared servicing branch enforces strict branch isolation (26300 never matches 22621)' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2023-36424"
+                    vulnerabilityName          = "Older Branch Only CVE"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-04-13"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product    = "Windows 11 Version 22H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 7.8
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5032190"; fixedBuildNumber = "10.0.22621.2715" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'UNKNOWN'
+        $res[0].Confidence | Should -Be 'Low'
+        $res[0].VulnerabilitySourceError | Should -Match 'No MSRC FixedBuild found for build line 10.0.26300'
+    }
+
+    It 'KEV-17: Direct build-line match takes precedence over shared servicing branch with High confidence' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-96951"
+                    vulnerabilityName          = "Windows Command Injection"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-13"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product    = "Windows 11 Version 24H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 8.8
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5127648"; fixedBuildNumber = "10.0.26100.9711" }
+                    )
+                },
+                @{
+                    product    = "Windows 11 Version 26H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 8.8
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5127648"; fixedBuildNumber = "10.0.26300.9711" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'PATCHED'
+        $res[0].Confidence | Should -Be 'High'
+        $res[0].FixedBuild | Should -Be '10.0.26300.9711'
+    }
 }

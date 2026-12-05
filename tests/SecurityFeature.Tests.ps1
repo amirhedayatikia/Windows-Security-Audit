@@ -155,6 +155,14 @@ Describe "Test-SecurityFeature - M3 Collectors" {
             $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
             $r.Status | Should -Be 'NOT APPLICABLE'
         }
+
+        It "DE-04: REQUIRES ELEVATION on Windows Home when non-admin" {
+            Mock Test-SecurityFeatureIsAdmin { return $false }
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Home' } }
+
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
+            $r.Status | Should -Be 'REQUIRES ELEVATION'
+        }
     }
 
     Context "Secure Boot (SEC-SB-001)" {

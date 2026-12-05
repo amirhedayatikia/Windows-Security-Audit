@@ -309,7 +309,18 @@ function Test-SecurityFeature {
     # --- 1b. Device Encryption (Windows Home / BitLocker alternative) ---
     $os = Get-SecurityFeatureOS
     $isHome = $os -and $os.Caption -like "*Home*"
-    if ($isHome) {
+    if ($isHome -and -not $isAdmin) {
+        $results.Add((New-AssessmentResult `
+            -CheckId "SEC-DE-001" `
+            -Name "Device Encryption" `
+            -Status "REQUIRES ELEVATION" `
+            -Severity "Informational" `
+            -Summary "Device Encryption assessment requires administrator privileges" `
+            -Reason "Win32_EncryptableVolume requires elevated rights to query Device Encryption state" `
+            -Evidence @("Audit not running as Administrator") `
+            -Source "Win32_EncryptableVolume (skipped)" `
+            -Confidence "High"))
+    } elseif ($isHome) {
         try {
             $devEnc = Get-SecurityFeatureEncryptableVolume
             $encVolumes = @($devEnc)
@@ -374,17 +385,30 @@ function Test-SecurityFeature {
             }
         } catch {
             $errMsg = $_.Exception.Message
-            $results.Add((New-AssessmentResult `
-                -CheckId "SEC-DE-001" `
-                -Name "Device Encryption" `
-                -Status "ERROR" `
-                -Severity "Medium" `
-                -Summary "Unable to query Device Encryption status" `
-                -Reason "Win32_EncryptableVolume query failed: $errMsg" `
-                -Evidence @($errMsg) `
-                -Source "Win32_EncryptableVolume" `
-                -Confidence "N/A" `
-                -SourceError $errMsg))
+            if ($_.Exception -is [System.UnauthorizedAccessException] -or $errMsg -match "access denied|privilege|unauthorized|elevated") {
+                $results.Add((New-AssessmentResult `
+                    -CheckId "SEC-DE-001" `
+                    -Name "Device Encryption" `
+                    -Status "REQUIRES ELEVATION" `
+                    -Severity "Informational" `
+                    -Summary "Device Encryption assessment requires administrator privileges" `
+                    -Reason "Win32_EncryptableVolume access denied: $errMsg" `
+                    -Evidence @($errMsg) `
+                    -Source "Win32_EncryptableVolume" `
+                    -Confidence "High"))
+            } else {
+                $results.Add((New-AssessmentResult `
+                    -CheckId "SEC-DE-001" `
+                    -Name "Device Encryption" `
+                    -Status "ERROR" `
+                    -Severity "Medium" `
+                    -Summary "Unable to query Device Encryption status" `
+                    -Reason "Win32_EncryptableVolume query failed: $errMsg" `
+                    -Evidence @($errMsg) `
+                    -Source "Win32_EncryptableVolume" `
+                    -Confidence "N/A" `
+                    -SourceError $errMsg))
+            }
         }
     } else {
         $results.Add((New-AssessmentResult `

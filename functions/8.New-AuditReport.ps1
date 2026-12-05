@@ -516,7 +516,7 @@ function Write-AuditReportMarkdown {
             AddLine "- VULNERABLE - the installed build is below the MSRC FixedBuild, or listed as Known Affected without a parsed FixedBuild."
             AddLine "- NOT AFFECTED - MSRC explicitly lists this Windows product as Known Not Affected."
             AddLine "- UNKNOWN - evidence insufficient to determine patch status (legacy CVE absent from MSRC, or no fix build metadata available)."
-            AddLine "- Confidence: High = direct MSRC fix metadata; Low = limited or no MSRC metadata."
+            AddLine "- Confidence: High = direct MSRC fix metadata for this build line; Medium = UBR comparison via Microsoft enablement-package shared servicing branch (e.g. 26H2/25H2 -> 24H2); Low = limited or no MSRC metadata."
         } else {
             AddLine "No Microsoft Windows KEV entries were added in the lookback window."
         }
