@@ -5,9 +5,9 @@
 # Get-LocalSoftwareInventory delegates to wrapper functions so tests can Mock
 # those instead of built-in cmdlets / external executables.
 #
-# Get-LocalSoftwareInventoryRegistry is called once with all registry paths.
-# The mock returns items tagged with SourcePath so Get-LocalSoftwareInventory
-# can map each item back to its source path/scope/architecture.
+# Get-LocalSoftwareInventoryRegistry is called once per registry path.
+# The mock returns only items whose SourcePath starts with the requested path
+# prefix so each path sees only its own items.
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     BeforeAll {
@@ -42,7 +42,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -62,7 +64,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -82,7 +86,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -120,7 +126,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $mockWingetOutput }
         Mock Get-LocalSoftwareInventoryAppx     { $mockAppxPackages }
@@ -141,7 +149,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
@@ -185,7 +195,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
 
         Mock Get-LocalSoftwareInventoryRegistry {
             param($Paths)
-            $mockRegistryItems
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }

@@ -21,7 +21,12 @@ function Get-LocalSoftwareInventoryRegistry {
     foreach ($path in $Paths) {
         try {
             $found = Get-ItemProperty $path -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.DisplayName.Trim() }
-            if ($found) { $items += @($found) }
+            foreach ($f in $found) {
+                # Tag each item with the registry path it came from so the caller
+                # can map it back to scope/architecture.
+                $f | Add-Member -MemberType NoteProperty -Name SourcePath -Value $path -Force
+                $items += $f
+            }
         } catch {
             Write-Verbose "Registry inventory failed for ${path}: $($_.Exception.Message)"
         }
