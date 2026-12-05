@@ -337,11 +337,15 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         $countResult.Counts.KEV_PATCHED | Should -Be 1
     }
 
-    It 'REP-06: Clean mocked audit produces AuditComplete=true and No critical findings' {
+    It 'REP-06: Clean mocked audit produces AuditComplete=true, No critical findings, and formatted dates (CI-04)' {
         $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep06.md')
         $md | Should -Match 'No critical findings'
         $md | Should -Match 'CVE-2026-11111'
         $md | Should -Match 'PATCHED'
+        $md | Should -Match '\| 2026-10-01 \|'
+        $md | Should -Not -Match '10/01/2026 00:00:00'
+        $md | Should -Match '\| Windows Update Agent \(COM\) \| Pending Windows Updates \| \d{4}-\d{2}-\d{2} \d{2}:\d{2} \|'
+        $md | Should -Match '\| winget \| Package updates \| \d{4}-\d{2}-\d{2} \d{2}:\d{2} \|'
 
         $last = Get-LastAuditResult
         $last.AuditComplete | Should -Be $true

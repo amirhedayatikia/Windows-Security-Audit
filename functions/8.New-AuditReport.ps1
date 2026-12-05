@@ -495,10 +495,11 @@ function Write-AuditReportMarkdown {
             $kevRows = foreach ($k in $Data.KevStatus) {
                 $statusCell = if ($k.Status -like 'VULNERABLE*') { "**$($k.Status)**" } else { $k.Status }
                 $confCell = if ($k.Status -like 'VULNERABLE*' -or $k.Status -like 'UNKNOWN*') { "**$($k.Confidence)**" } else { $k.Confidence }
+                $dateAddedStr = if ($k.DateAdded -is [datetime]) { $k.DateAdded.ToString('yyyy-MM-dd') } else { Clean $k.DateAdded }
                 ,@(
                     (Clean $k.CVE),
                     (Clean $k.Title),
-                    (Clean $k.DateAdded),
+                    $dateAddedStr,
                     (Clean $k.CVSS),
                     (Clean $k.Severity),
                     (Clean $k.Ransomware),
@@ -599,8 +600,16 @@ function Write-AuditReportMarkdown {
     AddLine "| ------ | ------- | --------- |"
     AddLine ("| CISA KEV Catalog | Known Exploited Vulnerabilities | {0} |" -f $auditDate.ToString('yyyy-MM-dd HH:mm'))
     AddLine ("| MSRC SUG API v2.0 | Vulnerability details, affected products, fixed builds | {0} |" -f $auditDate.ToString('yyyy-MM-dd HH:mm'))
-    $wuTime = if ($Data.Wu -and $Data.Wu.Timestamp -and $Data.Wu.Timestamp -ne '') { $Data.Wu.Timestamp } else { $auditDate.ToString('yyyy-MM-dd HH:mm') }
-    $upTime = if ($Data.Updates -and $Data.Updates.Timestamp -and $Data.Updates.Timestamp -ne '') { $Data.Updates.Timestamp } else { $auditDate.ToString('yyyy-MM-dd HH:mm') }
+    $wuTime = if ($Data.Wu -and $Data.Wu.Timestamp -and $Data.Wu.Timestamp -ne '') {
+        try { (Get-Date $Data.Wu.Timestamp).ToString('yyyy-MM-dd HH:mm') } catch { $auditDate.ToString('yyyy-MM-dd HH:mm') }
+    } else {
+        $auditDate.ToString('yyyy-MM-dd HH:mm')
+    }
+    $upTime = if ($Data.Updates -and $Data.Updates.Timestamp -and $Data.Updates.Timestamp -ne '') {
+        try { (Get-Date $Data.Updates.Timestamp).ToString('yyyy-MM-dd HH:mm') } catch { $auditDate.ToString('yyyy-MM-dd HH:mm') }
+    } else {
+        $auditDate.ToString('yyyy-MM-dd HH:mm')
+    }
     AddLine ("| Windows Update Agent (COM) | Pending Windows Updates | {0} |" -f $wuTime)
     AddLine ("| winget | Package updates | {0} |" -f $upTime)
     AddLine ("| Local WMI/CIM | System info, security features | {0} |" -f $auditDate.ToString('yyyy-MM-dd HH:mm'))

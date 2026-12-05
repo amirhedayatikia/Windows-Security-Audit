@@ -647,4 +647,31 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $badBuild = [PSCustomObject]@{ BuildNumber = 26100; UBR = $null; FullBuild = "10.0.26100" }
         { Get-KevVulnerabilityStatus -BuildInfo $badBuild -LookbackMonths 0 } | Should -Throw
     }
+
+    It 'KEV-14 (R-01): Parses real MSRC SUG and CISA KEV JSON fixtures accurately' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $script:realKevFixture = Get-Content (Join-Path $fixturesDir 'kev-sample.json') -Raw | ConvertFrom-Json
+        $script:realSugFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-sample.json') -Raw | ConvertFrom-Json
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:realKevFixture }
+            elseif ($Uri -like "*affectedProduct*") { return $script:realSugFixture }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $patchedBuild = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $patchedResult = Get-KevVulnerabilityStatus -BuildInfo $patchedBuild -LookbackMonths 0
+        $patchedResult.Count | Should -Be 3
+        $patchedResult[0].Status | Should -Be 'PATCHED'
+        $patchedResult[0].FixedBuild | Should -Be '10.0.26100.9711'
+        $patchedResult[0].KB | Should -Be 'KB5127648'
+        $patchedResult[0].CVSS | Should -Be '8.8'
+        $patchedResult[0].Severity | Should -Be 'Important'
+
+        $vulnBuild = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9000; FullBuild = "10.0.26100.9000" }
+        $vulnResult = Get-KevVulnerabilityStatus -BuildInfo $vulnBuild -LookbackMonths 0
+        $vulnResult[0].Status | Should -Be 'VULNERABLE'
+        $vulnResult[0].FixedBuild | Should -Be '10.0.26100.9711'
+    }
 }

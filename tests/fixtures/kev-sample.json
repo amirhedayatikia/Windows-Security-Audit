@@ -1,9 +1,10 @@
-﻿{
+{
     "vulnerabilities":  [
         {
             "cveID":  "CVE-2026-1001",
             "vendorProject":  "Microsoft",
             "product":  "Windows",
+            "vulnerabilityName":  "Microsoft Windows Kernel Elevation of Privilege Vulnerability",
             "dateAdded":  "2026-06-15",
             "shortDescription":  "Windows kernel elevation of privilege vulnerability",
             "knownRansomwareCampaignUse":  "Known"
@@ -12,14 +13,16 @@
             "cveID":  "CVE-2026-1002",
             "vendorProject":  "Microsoft",
             "product":  "Windows",
+            "vulnerabilityName":  "Microsoft Windows Print Spooler Remote Code Execution Vulnerability",
             "dateAdded":  "2026-07-20",
             "shortDescription":  "Windows Print Spooler remote code execution vulnerability",
-            "knownRansomwareCampaignUse":  "No"
+            "knownRansomwareCampaignUse":  "Unknown"
         },
         {
             "cveID":  "CVE-2026-1003",
             "vendorProject":  "Microsoft",
             "product":  "Windows",
+            "vulnerabilityName":  "Microsoft Windows DNS Server Information Disclosure Vulnerability",
             "dateAdded":  "2026-08-10",
             "shortDescription":  "Windows DNS server information disclosure vulnerability",
             "knownRansomwareCampaignUse":  "Unknown"
