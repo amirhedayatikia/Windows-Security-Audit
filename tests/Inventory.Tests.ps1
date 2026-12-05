@@ -4,6 +4,10 @@
 # when dot-sourced at BeforeAll level (see Kev.Tests.ps1 pattern).
 # Get-LocalSoftwareInventory delegates to wrapper functions so tests can Mock
 # those instead of built-in cmdlets / external executables.
+#
+# IMPORTANT: Get-LocalSoftwareInventory calls Get-LocalSoftwareInventoryRegistry
+# once per registry path (3 paths). The mock must return only items matching
+# the requested path, otherwise items are duplicated across paths.
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     BeforeAll {
@@ -32,7 +36,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
@@ -46,7 +55,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64')
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
@@ -60,7 +74,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86')
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
@@ -92,7 +111,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             }
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $mockWingetOutput }
         Mock Get-LocalSoftwareInventoryAppx     { $mockAppxPackages }
 
@@ -108,7 +132,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             (New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
@@ -147,7 +176,12 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             }
         )
 
-        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $path = $Paths[0]
+            $prefix = $path -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.PSPath -like "${prefix}*" }
+        }
         Mock Get-LocalSoftwareInventoryWinget   { $null }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
