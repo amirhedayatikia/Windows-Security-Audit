@@ -137,9 +137,15 @@ Describe 'Helper Functions Unit Tests (Compare-Version, Lifecycle, AppCve, RestM
         $malRes.Status | Should -Be 'ERROR'
         $malRes.Reason | Should -Match 'Malformed NVD API response'
 
-        # 64-bit large version components in Compare-Version (e.g. 0.83.2.44794599879)
+        # 64-bit and arbitrary-precision (>19-digit) version components & SemVer pre-release ordering (R7-06)
         (Compare-Version -Version1 '0.83.2.44794599879' -Version2 '0.83.2.44794599800') | Should -Be 1
         (Compare-Version -Version1 '0.83.2.44794599879' -Version2 '0.83.2.44794599879') | Should -Be 0
+        (Compare-Version -Version1 '1.0.9999999999999999999999999' -Version2 '1.0.9999999999999999999999998') | Should -Be 1
+        (Compare-Version -Version1 '1.2.3-beta' -Version2 '1.2.3') | Should -Be -1
+        (Compare-Version -Version1 '1.2.3' -Version2 '1.2.3-beta') | Should -Be 1
+        (Compare-Version -Version1 '1.2.3-alpha' -Version2 '1.2.3-beta') | Should -Be -1
+        (Compare-Version -Version1 '1.2.3-rc.2' -Version2 '1.2.3-rc.10') | Should -Be -1
+        (Compare-Version -Version1 '1.2.3+build.1' -Version2 '1.2.3+build.2') | Should -Be 0
     }
 
     It 'HELP-06 (R6-06): Get-AuditModuleVersion reads ModuleVersion dynamically from win11-cve-audit.psd1' {

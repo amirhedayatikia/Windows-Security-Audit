@@ -1052,4 +1052,53 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Status | Should -Be 'PATCHED'
         $res[0].DateAdded | Should -Be 'not-a-valid-date'
     }
+
+    It 'KEV-22 (R7-01/R7-02): Fixture _provenance is recorded and productStatus="under_investigation" stays UNKNOWN' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $sugFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-sample.json') -Raw | ConvertFrom-Json
+        $statusFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-statuses-and-branches.json') -Raw | ConvertFrom-Json
+
+        $sugFixture._provenance.capturedAtUtc | Should -Not -BeNullOrEmpty
+        $statusFixture._provenance.capturedAtUtc | Should -Not -BeNullOrEmpty
+        $realUnderInv = [string]$statusFixture.underInvestigationSample[0].productStatus
+        $realUnderInv | Should -Be 'under_investigation'
+
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99005"
+                    vulnerabilityName          = "Under Investigation Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-13"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 24H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26100.0"
+                    productStatus      = $realUnderInv
+                    baseScore          = "0"
+                    severity           = "Unknown"
+                    kbArticles         = @()
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26100 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26100 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'UNKNOWN'
+        $res[0].Confidence | Should -Be 'Low'
+    }
 }

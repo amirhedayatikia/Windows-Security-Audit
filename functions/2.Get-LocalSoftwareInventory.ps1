@@ -253,9 +253,11 @@ function Get-LocalSoftwareInventory {
     # Primary source preference: Registry (0) > MSIX/AppX (1) > winget (2).
     $sourcePriority = @{ 'Registry' = 0; 'MSIX/AppX' = 1; 'winget' = 2 }
     $primaryByNormKey = @{}
-    $orderedForCrossDedupe = $deduped | Sort-Object {
-        if ($sourcePriority.ContainsKey($_.Source)) { $sourcePriority[$_.Source] } else { 9 }
-    }
+    $orderedForCrossDedupe = $deduped | Sort-Object `
+        @{ Expression = { if ($sourcePriority.ContainsKey($_.Source)) { $sourcePriority[$_.Source] } else { 9 } } }, `
+        @{ Expression = { [string]$_.Id } }, `
+        @{ Expression = { [string]$_.Scope } }, `
+        @{ Expression = { [string]$_.Architecture } }
     foreach ($item in $orderedForCrossDedupe) {
         $normName = (([string]$item.Name).ToLowerInvariant() -replace '[^a-z0-9]+', '')
         $normVer  = (([string]$item.Version).ToLowerInvariant().Trim() -replace '\.0+$', '')

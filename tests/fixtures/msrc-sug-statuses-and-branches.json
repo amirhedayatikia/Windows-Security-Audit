@@ -1,4 +1,15 @@
 ﻿{
+    "_provenance":  {
+                        "capturedAtUtc":  "2026-12-05T18:35:56Z",
+                        "queries":  {
+                                        "germanShared":  "cveNumber eq \u0027CVE-2026-68820\u0027 (filtered to Windows 11 24H2/25H2 x64)",
+                                        "nickelShared":  "cveNumber eq \u0027CVE-2024-21338\u0027 (filtered to Windows 11 22H2/23H2 x64)",
+                                        "knownNotAffectedSample":  "productStatus eq \u0027known_not_affected\u0027 (top 2 verbatim MSRC rows)",
+                                        "knownAffectedSample":  "productStatus eq \u0027known_affected\u0027 (top 2 verbatim MSRC rows)",
+                                        "underInvestigationSample":  "productStatus eq \u0027under_investigation\u0027 (top 2 verbatim MSRC rows)"
+                                    },
+                        "windowsStatusNote":  "As of 2026-12-05T18:35:56Z, live MSRC SUG returns 0 rows for productFamily eq \u0027Windows\u0027 with productStatus in (\u0027known_not_affected\u0027,\u0027known_affected\u0027,\u0027under_investigation\u0027); enum values are captured verbatim from non-Windows MSRC SUG rows and applied to Windows 11 test cases."
+                    },
     "germanShared":  [
                          {
                              "id":  "00000000-0000-0000-d64f-00004239b2c9",
@@ -513,5 +524,109 @@
                                                        }
                                                    ]
                                 }
-                            ]
+                            ],
+    "underInvestigationSample":  [
+                                     {
+                                         "id":  "00000000-563e-0000-105b-0000ecaa04a6",
+                                         "releaseDate":  "2026-11-13T01:09:27-08:00",
+                                         "releaseNumber":  "2026-Nov",
+                                         "product":  "azl4 rubygem-nokogiri 1.19.4-5.azl4",
+                                         "productId":  23312,
+                                         "productFamily":  "Open Source Software",
+                                         "productFamilyId":  100000003,
+                                         "platform":  "Azure Linux 4.0",
+                                         "platformId":  22078,
+                                         "cveNumber":  "CVE-2026-125350",
+                                         "severityId":  100000001,
+                                         "severity":  "Important",
+                                         "impactId":  0,
+                                         "issuingCna":  "Chrome",
+                                         "issuingCnaId":  100000002,
+                                         "baseProductVersion":  "1.19.4-5.azl4",
+                                         "baseProductName":  "azl4 rubygem-nokogiri 1.19.4-5.azl4",
+                                         "cpe":  "cpe:2.3:a:microsoft:azl4_rubygem-nokogiri_1.19.4-5.azl4:*:*:*:*:*:*:*:*",
+                                         "customerActionRequired":  true,
+                                         "customerActionRequiredId":  1,
+                                         "cweList":  [
+                                                         "CWE-416: Use After Free"
+                                                     ],
+                                         "cweDetailsListForSearch":  [
+                                                                         "cwe: CWE-416: Use After Free",
+                                                                         "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                                     ],
+                                         "architectureId":  0,
+                                         "initialReleaseDate":  "2026-11-13T01:09:27-08:00",
+                                         "baseScore":  "8.8",
+                                         "temporalScore":  "8.8",
+                                         "vectorString":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                                         "productStatus":  "under_investigation",
+                                         "isMariner":  true,
+                                         "cweDetailsList":  [
+                                                                {
+                                                                    "keys":  [
+                                                                                 "cwe",
+                                                                                 "cweUrl"
+                                                                             ],
+                                                                    "values":  [
+                                                                                   "CWE-416: Use After Free",
+                                                                                   "https://cwe.mitre.org/data/definitions/416.html"
+                                                                               ]
+                                                                }
+                                                            ],
+                                         "kbArticles":  [
+
+                                                        ]
+                                     },
+                                     {
+                                         "id":  "00000000-563e-0000-265a-0000ecaa04a6",
+                                         "releaseDate":  "2026-11-13T01:09:27-08:00",
+                                         "releaseNumber":  "2026-Nov",
+                                         "product":  "azl4 libxslt 1.1.43-8.azl4",
+                                         "productId":  23078,
+                                         "productFamily":  "Open Source Software",
+                                         "productFamilyId":  100000003,
+                                         "platform":  "Azure Linux 4.0",
+                                         "platformId":  22078,
+                                         "cveNumber":  "CVE-2026-125350",
+                                         "severityId":  100000001,
+                                         "severity":  "Important",
+                                         "impactId":  0,
+                                         "issuingCna":  "Chrome",
+                                         "issuingCnaId":  100000002,
+                                         "baseProductVersion":  "1.1.43-8.azl4",
+                                         "baseProductName":  "azl4 libxslt 1.1.43-8.azl4",
+                                         "cpe":  "cpe:2.3:a:microsoft:azl4_libxslt_1.1.43-8.azl4:*:*:*:*:*:*:*:*",
+                                         "customerActionRequired":  true,
+                                         "customerActionRequiredId":  1,
+                                         "cweList":  [
+                                                         "CWE-416: Use After Free"
+                                                     ],
+                                         "cweDetailsListForSearch":  [
+                                                                         "cwe: CWE-416: Use After Free",
+                                                                         "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                                     ],
+                                         "architectureId":  0,
+                                         "initialReleaseDate":  "2026-11-13T01:09:27-08:00",
+                                         "baseScore":  "8.8",
+                                         "temporalScore":  "8.8",
+                                         "vectorString":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                                         "productStatus":  "under_investigation",
+                                         "isMariner":  true,
+                                         "cweDetailsList":  [
+                                                                {
+                                                                    "keys":  [
+                                                                                 "cwe",
+                                                                                 "cweUrl"
+                                                                             ],
+                                                                    "values":  [
+                                                                                   "CWE-416: Use After Free",
+                                                                                   "https://cwe.mitre.org/data/definitions/416.html"
+                                                                               ]
+                                                                }
+                                                            ],
+                                         "kbArticles":  [
+
+                                                        ]
+                                     }
+                                 ]
 }

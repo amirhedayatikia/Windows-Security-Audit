@@ -161,6 +161,7 @@ This script is **read-only** and performs no system modifications:
   - **High confidence:** Direct MSRC `fixedBuildNumber` match for the host's exact build line (`10.0.<build>.*`), or explicit build-line `known_not_affected` status.
   - **Medium confidence:** UBR-only comparison via documented Windows 11 enablement-package shared servicing branches (`22631 -> 22621`, `26200 -> 26100`, `26300 -> 26200/26100`) when MSRC has no direct row for the newer enablement-package build, or build-line `known_affected` with no `fixedBuildNumber` yet. Never matches across unrelated OS branches.
   - **Low confidence (`UNKNOWN`):** Insufficient MSRC metadata (e.g., pre-2009 legacy CVEs or advisories without a matching servicing branch).
+- **Application Inventory cross-source metadata:** `Get-LocalSoftwareInventory` preserves every per-source record and attaches `NormalizedKey` / `DuplicateOf` metadata (Registry > MSIX/AppX > winget, deterministic tie-breaking). Because Registry and winget version strings sometimes differ in format (e.g., `2.56.1` vs `2.56.1.2`), some cross-source duplicates may remain unlinked.
 - **Application CVEs:** Explicitly reported as **`NOT ASSESSED`** in default reports to avoid false precision from heuristic name-to-CPE matching.
 - **Transport security:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence.
 
@@ -168,13 +169,13 @@ See [SECURITY.md](SECURITY.md) for security best practices and vulnerability rep
 
 ## Tests
 
-Regression tests live under `tests/` (9 files, 114 tests) and run under Pester 6.2.0:
+Regression tests live under `tests/` (9 files, 115 tests) and run under Pester 6.2.0:
 
 | Test file | Covers |
 |-----------|--------|
 | `tests/Winget.Tests.ps1` | winget output parsing, source agreements, timeout, and failure paths |
 | `tests/Report.Tests.ps1` | assessment result model, counters, hermetic per-collector failures, entry-script AST contract |
-| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-21`), real MSRC SUG/KEV fixtures, shared servicing branches, `productStatus` |
+| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-22`), real MSRC SUG/KEV fixtures (`_provenance`), shared servicing branches, `productStatus` |
 | `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (34 tests) |
 | `tests/Syntax.Tests.ps1` | AST syntax validation for all `.ps1`/`.psm1`/`.psd1` files + broken-file self-test |
 | `tests/Inventory.Tests.ps1` | multi-source inventory dedupe, `NormalizedKey`/`DuplicateOf` cross-source metadata, failures |
