@@ -3,8 +3,12 @@
 [![Security Policy](https://img.shields.io/badge/Security-Policy-blue)](SECURITY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)](https://learn.microsoft.com/powershell)
+[![Repository](https://img.shields.io/badge/GitHub-amirhedayatikia%2FWindows--Security--Audit-blue)](https://github.com/amirhedayatikia/Windows-Security-Audit)
 
 A portable, read-only security audit tool and report generator for Windows 11 systems.
+
+**Repository**: [amirhedayatikia/Windows-Security-Audit](https://github.com/amirhedayatikia/Windows-Security-Audit)
+**License**: [MIT](LICENSE)
 
 ## What this audit checks
 
