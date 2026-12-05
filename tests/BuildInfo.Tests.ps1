@@ -1,11 +1,13 @@
 # Test file for Get-WindowsBuildInfo (F-16: build info)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
-# (see Kev.Tests.ps1). function global: shadows do NOT work due to scope
-# isolation. Use Mock for all cmdlet replacement.
+# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
+# (see Kev.Tests.ps1). Get-WindowsBuildInfo delegates to wrapper functions
+# (Get-LocalSoftwareBuildInfoOS, Get-LocalSoftwareBuildInfoProcessor,
+# Get-LocalSoftwareBuildInfoUBR) so tests can Mock those instead of built-in
+# cmdlets.
 
 Describe "Get-WindowsBuildInfo - F-16 Build Info" {
-    # Dot-source the function under test and its dependency
+    # Dot-source the function under test (includes wrapper functions)
     $repoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $repoRoot 'functions\1.Get-WindowsBuildInfo.ps1')
     . (Join-Path $repoRoot 'functions\11.Get-ReleaseChannelStatus.ps1')
@@ -19,21 +21,9 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             LastBootUpTime = '20260102000000.000000+***'
         }
 
-        Mock Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
-            if ($ClassName -eq 'Win32_Processor') {
-                return @([PSCustomObject]@{ Architecture = 9 })
-            }
-            return $null
-        }
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*CurrentVersion*') {
-                return [PSCustomObject]@{ UBR = 33828 }
-            }
-            return $null
-        }
+        Mock Get-LocalSoftwareBuildInfoOS { return $os }
+        Mock Get-LocalSoftwareBuildInfoProcessor { return @([PSCustomObject]@{ Architecture = 9 }) }
+        Mock Get-LocalSoftwareBuildInfoUBR { return 33828 }
         Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Release' } }
 
         $result = Get-WindowsBuildInfo
@@ -55,21 +45,9 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             LastBootUpTime = '20260102000000.000000+***'
         }
 
-        Mock Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
-            if ($ClassName -eq 'Win32_Processor') {
-                return @([PSCustomObject]@{ Architecture = 9 })
-            }
-            return $null
-        }
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*CurrentVersion*') {
-                return [PSCustomObject]@{ UBR = $null }
-            }
-            return $null
-        }
+        Mock Get-LocalSoftwareBuildInfoOS { return $os }
+        Mock Get-LocalSoftwareBuildInfoProcessor { return @([PSCustomObject]@{ Architecture = 9 }) }
+        Mock Get-LocalSoftwareBuildInfoUBR { return $null }
         Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Release' } }
 
         $result = Get-WindowsBuildInfo
@@ -87,21 +65,9 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
             LastBootUpTime = '20260102000000.000000+***'
         }
 
-        Mock Get-CimInstance {
-            param($ClassName, $ErrorAction)
-            if ($ClassName -eq 'Win32_OperatingSystem') { return $os }
-            if ($ClassName -eq 'Win32_Processor') {
-                return @([PSCustomObject]@{ Architecture = 9 })
-            }
-            return $null
-        }
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            if ($Path -like '*CurrentVersion*') {
-                return [PSCustomObject]@{ UBR = 33828 }
-            }
-            return $null
-        }
+        Mock Get-LocalSoftwareBuildInfoOS { return $os }
+        Mock Get-LocalSoftwareBuildInfoProcessor { return @([PSCustomObject]@{ Architecture = 9 }) }
+        Mock Get-LocalSoftwareBuildInfoUBR { return 33828 }
         Mock Get-ReleaseChannelStatus { return [PSCustomObject]@{ Channel = 'Dev' } }
 
         $result = Get-WindowsBuildInfo

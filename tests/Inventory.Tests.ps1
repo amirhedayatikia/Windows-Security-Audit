@@ -1,11 +1,13 @@
 # Test file for Get-LocalSoftwareInventory (F-15: inventory dedupe/failures)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
-# (see Kev.Tests.ps1). function global: shadows do NOT work due to scope
-# isolation. Use Mock for all cmdlet/executable replacement.
+# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
+# (see Kev.Tests.ps1). Get-LocalSoftwareInventory delegates to wrapper
+# functions (Get-LocalSoftwareInventoryRegistry, Get-LocalSoftwareInventoryWinget,
+# Get-LocalSoftwareInventoryAppx) so tests can Mock those instead of built-in
+# cmdlets or external executables.
 
 Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
-    # Dot-source the function under test
+    # Dot-source the function under test (includes wrapper functions)
     $repoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
 
@@ -24,64 +26,58 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Deduplicates by (Id, Scope, Architecture) - same Id+scope+arch appears once' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
             (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { @() }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $null }
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.1' } | Should -HaveCount 1
     }
 
     It 'Preserves same Id with different Scope as separate entries' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
             (New-RegItem -Id 'TestApp.2' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'User' -Arch 'x64')
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { @() }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $null }
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.2' } | Should -HaveCount 2
     }
 
     It 'Preserves same Id with different Architecture as separate entries' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
             (New-RegItem -Id 'TestApp.3' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x86')
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { @() }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $null }
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Id -eq 'TestApp.3' } | Should -HaveCount 2
     }
 
     It 'Reports per-source counts correctly' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             (New-RegItem -Id 'RegApp.1' -Name 'Reg App 1' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64'),
             (New-RegItem -Id 'RegApp.2' -Name 'Reg App 2' -Version '2.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
         )
-        $script:mockWingetOutput = @(
+        $mockWingetOutput = @(
             "Name             Id               Version Available Source",
             "-----------------------------------------------------------",
             "Winget App       Winget.App       1.0     2.0       winget"
         )
-        $script:mockAppxPackages = @(
+        $mockAppxPackages = @(
             [PSCustomObject]@{
                 Name               = 'MSIX.App'
                 Version            = '1.0.0.0'
@@ -95,11 +91,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             }
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { $script:mockAppxPackages }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $mockWingetOutput }
+        Mock Get-LocalSoftwareInventoryAppx     { $mockAppxPackages }
 
         $result = Get-LocalSoftwareInventory
         $result.Coverage.RegistryCount | Should -Be 2
@@ -109,15 +103,13 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Coverage SuccessfulSources is an array of source names' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             (New-RegItem -Id 'CovApp.1' -Name 'Cov App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { @() }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $null }
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Coverage.SuccessfulSources | Should -Be @('Registry')
@@ -125,20 +117,15 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Gracefully degrades when a source fails - other sources still return results' {
-        $script:callCount = 0
-
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:callCount++
-            if ($script:callCount -eq 1) { throw 'Registry access denied' }
-            if ($Path -like '*Uninstall*') {
-                return @(New-RegItem -Id 'RegApp.1' -Name 'Reg App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64')
-            }
-            return $null
+        Mock Get-LocalSoftwareInventoryRegistry { throw 'Registry access denied' }
+        Mock Get-LocalSoftwareInventoryWinget   {
+            @(
+                "Name             Id               Version Available Source",
+                "-----------------------------------------------------------",
+                "Winget App       Winget.App       1.0     2.0       winget"
+            )
         }
-        Mock Get-AppxPackage { @() }
-
-        $script:callCount = 0
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory.Count | Should -BeGreaterThan 0
@@ -147,7 +134,7 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
     }
 
     It 'Items with no Id are included as-is (never dropped)' {
-        $script:mockRegistryItems = @(
+        $mockRegistryItems = @(
             [PSCustomObject]@{
                 PSChildName      = $null
                 DisplayName      = 'NoId App'
@@ -159,11 +146,9 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             }
         )
 
-        Mock Get-ItemProperty {
-            param($Path, $ErrorAction)
-            $script:mockRegistryItems
-        }
-        Mock Get-AppxPackage { @() }
+        Mock Get-LocalSoftwareInventoryRegistry { $mockRegistryItems }
+        Mock Get-LocalSoftwareInventoryWinget   { $null }
+        Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 3

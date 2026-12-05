@@ -1,3 +1,85 @@
+function Get-LocalSoftwareInventoryRegistry {
+    <#
+    .SYNOPSIS
+        Gets raw registry uninstall items (wrapper for mocking in tests).
+    .DESCRIPTION
+        Queries registry uninstall keys and returns raw property objects.
+        Separated from Get-LocalSoftwareInventory so tests can mock this wrapper
+        instead of the built-in Get-ItemProperty cmdlet (which Pester cannot mock
+        under PowerShell 5.1).
+    .PARAMETER Paths
+        Array of registry paths to query.
+    .OUTPUTS
+        Array of registry property objects.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string[]]$Paths
+    )
+
+    $items = @()
+    foreach ($path in $Paths) {
+        try {
+            $found = Get-ItemProperty $path -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.DisplayName.Trim() }
+            if ($found) { $items += @($found) }
+        } catch {
+            Write-Verbose "Registry inventory failed for ${path}: $($_.Exception.Message)"
+        }
+    }
+    return $items
+}
+
+function Get-LocalSoftwareInventoryWinget {
+    <#
+    .SYNOPSIS
+        Gets raw winget list output (wrapper for mocking in tests).
+    .DESCRIPTION
+        Runs winget list and returns raw console output lines.
+        Separated from Get-LocalSoftwareInventory so tests can mock this wrapper
+        instead of the external winget executable.
+    .PARAMETER Scope
+        winget scope: 'user' or 'machine'.
+    .OUTPUTS
+        Array of raw console output strings.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$Scope
+    )
+
+    try {
+        $output = winget list --source winget --scope $Scope 2>$null
+        if ($output) { return @($output) }
+    } catch {
+        Write-Verbose "WinGet inventory failed for scope '$Scope': $($_.Exception.Message)"
+    }
+    return @()
+}
+
+function Get-LocalSoftwareInventoryAppx {
+    <#
+    .SYNOPSIS
+        Gets raw MSIX/AppX packages (wrapper for mocking in tests).
+    .DESCRIPTION
+        Queries Get-AppxPackage and returns raw package objects.
+        Separated from Get-LocalSoftwareInventory so tests can mock this wrapper
+        instead of the built-in Get-AppxPackage cmdlet (which Pester cannot mock
+        under PowerShell 5.1).
+    .OUTPUTS
+        Array of appx package objects.
+    #>
+    [CmdletBinding()]
+    param()
+
+    try {
+        $packages = Get-AppxPackage -ErrorAction SilentlyContinue
+        if ($packages) { return @($packages) }
+    } catch {
+        Write-Verbose "MSIX/AppX inventory failed: $($_.Exception.Message)"
+    }
+    return @()
+}
+
 function Get-LocalSoftwareInventory {
     <#
     .SYNOPSIS
@@ -29,9 +111,8 @@ function Get-LocalSoftwareInventory {
 
     foreach ($rp in $registryPaths) {
         try {
-            $items = Get-ItemProperty $rp.Path -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.DisplayName.Trim() }
+            $items = Get-LocalSoftwareInventoryRegistry -Paths @($rp.Path)
             foreach ($item in $items) {
-                $id = $item.PSChildName
                 $results += [PSCustomObject]@{
                     Name             = $item.DisplayName.Trim()
                     Version          = if ($item.DisplayVersion) { $item.DisplayVersion.Trim() } else { 'N/A' }
@@ -39,7 +120,7 @@ function Get-LocalSoftwareInventory {
                     Source           = 'Registry'
                     Scope            = $rp.Scope
                     Architecture     = $rp.Architecture
-                    Id               = $id
+                    Id               = $item.PSChildName
                     InstallLocation  = if ($item.InstallLocation) { $item.InstallLocation.Trim() } else { 'N/A' }
                     InstallDate      = if ($item.InstallDate) { $item.InstallDate } else { 'N/A' }
                     RegistryPath     = $item.PSPath
@@ -51,101 +132,94 @@ function Get-LocalSoftwareInventory {
     }
 
     # --- 2. WinGet repository inventory (scope-specific) ---
-    # Query winget list separately for user and machine scope so each package
-    # is labeled with its actual installation scope instead of defaulting to Machine.
     $wingetScopes = @('user', 'machine')
     foreach ($scope in $wingetScopes) {
         try {
-            $wingetOutput = winget list --source winget --scope $scope 2>$null
-            if (-not $wingetOutput) { continue }
-            $lines = $wingetOutput -split "`n"
-            $headerIndex = $null
-            for ($i = 0; $i -lt $lines.Count; $i++) {
-                if ($lines[$i] -match '^\s*Name\s+Id\s+Version') {
-                    $headerIndex = $i
-                    break
-                }
-            }
-            if ($null -ne $headerIndex) {
-                $header = $lines[$headerIndex]
-                # Determine column positions by finding header boundaries
-                $namePos = $header.IndexOf('Name')
-                $idPos = $header.IndexOf('Id')
-                $verPos = $header.IndexOf('Version')
-                $srcPos = $header.IndexOf('Source')
-                for ($i = $headerIndex + 1; $i -lt $lines.Count; $i++) {
-                    $line = $lines[$i]
-                    if (-not $line -or $line -match '^[-\s]*$') { continue }
-                    # Extract columns by position (fixed-width table)
-                    # Use safe substring with bounds checking
-                    $name = ''
-                    $id = ''
-                    $version = 'N/A'
-                    if ($namePos -ge 0 -and $idPos -gt $namePos -and $line.Length -gt $namePos) {
-                        $len = [math]::Min($idPos - $namePos, $line.Length - $namePos)
-                        $name = $line.Substring($namePos, $len).Trim()
-                    }
-                    if ($idPos -ge 0 -and $verPos -gt $idPos -and $line.Length -gt $idPos) {
-                        $len = [math]::Min($verPos - $idPos, $line.Length - $idPos)
-                        $id = $line.Substring($idPos, $len).Trim()
-                    }
-                    if ($verPos -ge 0 -and $srcPos -gt $verPos -and $line.Length -gt $verPos) {
-                        $len = [math]::Min($srcPos - $verPos, $line.Length - $verPos)
-                        $version = $line.Substring($verPos, $len).Trim()
-                    } elseif ($verPos -ge 0 -and $line.Length -gt $verPos) {
-                        # No Source column found, take rest of line
-                        $version = $line.Substring($verPos).Trim()
-                    }
-                    if ($name -and $id) {
-                        $results += [PSCustomObject]@{
-                            Name             = $name
-                            Version          = if ($version) { $version } else { 'N/A' }
-                            Publisher        = 'N/A'  # winget list doesn't include publisher
-                            Source           = 'winget'
-                            Scope            = if ($scope -eq 'user') { 'User' } else { 'Machine' }
-                            Architecture     = 'Unknown'
-                            Id               = $id
-                            InstallLocation  = 'N/A'
-                            InstallDate      = 'N/A'
-                            RegistryPath     = $null
-                        }
-                    }
-                }
-            }
+            $wingetOutput = Get-LocalSoftwareInventoryWinget -Scope $scope
         } catch {
             Write-Verbose "WinGet inventory failed for scope '$scope': $($_.Exception.Message)"
+            $wingetOutput = $null
+        }
+        if (-not $wingetOutput) { continue }
+        $lines = $wingetOutput -split "`n"
+        $headerIndex = $null
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^\s*Name\s+Id\s+Version') {
+                $headerIndex = $i
+                break
+            }
+        }
+        if ($null -ne $headerIndex) {
+            $header = $lines[$headerIndex]
+            $namePos = $header.IndexOf('Name')
+            $idPos = $header.IndexOf('Id')
+            $verPos = $header.IndexOf('Version')
+            $srcPos = $header.IndexOf('Source')
+            for ($i = $headerIndex + 1; $i -lt $lines.Count; $i++) {
+                $line = $lines[$i]
+                if (-not $line -or $line -match '^[-\s]*$') { continue }
+                $name = ''
+                $id = ''
+                $version = 'N/A'
+                if ($namePos -ge 0 -and $idPos -gt $namePos -and $line.Length -gt $namePos) {
+                    $len = [math]::Min($idPos - $namePos, $line.Length - $namePos)
+                    $name = $line.Substring($namePos, $len).Trim()
+                }
+                if ($idPos -ge 0 -and $verPos -gt $idPos -and $line.Length -gt $idPos) {
+                    $len = [math]::Min($verPos - $idPos, $line.Length - $idPos)
+                    $id = $line.Substring($idPos, $len).Trim()
+                }
+                if ($verPos -ge 0 -and $srcPos -gt $verPos -and $line.Length -gt $verPos) {
+                    $len = [math]::Min($srcPos - $verPos, $line.Length - $verPos)
+                    $version = $line.Substring($verPos, $len).Trim()
+                } elseif ($verPos -ge 0 -and $line.Length -gt $verPos) {
+                    $version = $line.Substring($verPos).Trim()
+                }
+                if ($name -and $id) {
+                    $results += [PSCustomObject]@{
+                        Name             = $name
+                        Version          = if ($version) { $version } else { 'N/A' }
+                        Publisher        = 'N/A'
+                        Source           = 'winget'
+                        Scope            = if ($scope -eq 'user') { 'User' } else { 'Machine' }
+                        Architecture     = 'Unknown'
+                        Id               = $id
+                        InstallLocation  = 'N/A'
+                        InstallDate      = 'N/A'
+                        RegistryPath     = $null
+                    }
+                }
+            }
         }
     }
 
     # --- 3. MSIX/AppX inventory (current user; -AllUsers requires admin) ---
     try {
-        $appxPackages = Get-AppxPackage -ErrorAction SilentlyContinue
-        foreach ($pkg in $appxPackages) {
-            # Skip framework packages unless they have a meaningful name
-            if ($pkg.PackageFamilyName -match '^Microsoft\.(VCLibs|NET|WindowsAppRuntime|WinAppRuntime)' -and -not $pkg.Name) { continue }
-            $results += [PSCustomObject]@{
-                Name             = if ($pkg.Name) { $pkg.Name } else { $pkg.PackageFamilyName }
-                Version          = if ($pkg.Version) { $pkg.Version.ToString() } else { 'N/A' }
-                Publisher        = if ($pkg.PublisherDisplayName) { $pkg.PublisherDisplayName } elseif ($pkg.Publisher) { $pkg.Publisher } else { 'N/A' }
-                Source           = 'MSIX/AppX'
-                Scope            = if ($pkg.IsFramework) { 'System' } else { 'User' }
-                Architecture     = $pkg.Architecture
-                Id               = $pkg.PackageFamilyName
-                InstallLocation  = if ($pkg.InstallLocation) { $pkg.InstallLocation } else { 'N/A' }
-                InstallDate      = if ($pkg.InstallDate) { $pkg.InstallDate.ToString() } else { 'N/A' }
-                RegistryPath     = $null
-            }
-        }
+        $appxPackages = Get-LocalSoftwareInventoryAppx
     } catch {
         Write-Verbose "MSIX/AppX inventory failed: $($_.Exception.Message)"
+        $appxPackages = @()
+    }
+    foreach ($pkg in $appxPackages) {
+        if ($pkg.PackageFamilyName -match '^Microsoft\.(VCLibs|NET|WindowsAppRuntime|WinAppRuntime)' -and -not $pkg.Name) { continue }
+        $results += [PSCustomObject]@{
+            Name             = if ($pkg.Name) { $pkg.Name } else { $pkg.PackageFamilyName }
+            Version          = if ($pkg.Version) { $pkg.Version.ToString() } else { 'N/A' }
+            Publisher        = if ($pkg.PublisherDisplayName) { $pkg.PublisherDisplayName } elseif ($pkg.Publisher) { $pkg.Publisher } else { 'N/A' }
+            Source           = 'MSIX/AppX'
+            Scope            = if ($pkg.IsFramework) { 'System' } else { 'User' }
+            Architecture     = $pkg.Architecture
+            Id               = $pkg.PackageFamilyName
+            InstallLocation  = if ($pkg.InstallLocation) { $pkg.InstallLocation } else { 'N/A' }
+            InstallDate      = if ($pkg.InstallDate) { $pkg.InstallDate.ToString() } else { 'N/A' }
+            RegistryPath     = $null
+        }
     }
 
     # --- Deduplicate by (Id, Scope, Architecture) - preserve first occurrence ---
-    # NOTE: Only deduplicate when Id is present; never fall back to Name
     $seen = @{}
     $deduped = foreach ($r in $results) {
         if ($null -eq $r.Id -or $r.Id -eq '') {
-            # No Id available - cannot safely deduplicate, include as-is
             $r
         } else {
             $key = $r.Id + '|' + $r.Scope + '|' + $r.Architecture
@@ -156,7 +230,7 @@ function Get-LocalSoftwareInventory {
         }
     }
 
-    # Compute coverage metadata (track all attempted sources, not just successful ones)
+    # Compute coverage metadata
     $attemptedSources = @('Registry', 'winget', 'MSIX/AppX')
     $successfulSources = @()
     foreach ($r in $deduped) {
@@ -173,7 +247,6 @@ function Get-LocalSoftwareInventory {
         MSIXCount        = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
     }
 
-    # Return structured object with inventory array and coverage metadata
     return [PSCustomObject]@{
         Inventory = @($deduped)
         Coverage  = $coverage

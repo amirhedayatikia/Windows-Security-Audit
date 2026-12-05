@@ -1,3 +1,58 @@
+function Get-WindowsUpdateSession {
+    <#
+    .SYNOPSIS
+        Creates a Microsoft.Update.Session COM object (wrapper for mocking in tests).
+    .DESCRIPTION
+        Creates the Windows Update Agent session COM object. Separated from
+        Get-PendingWindowsUpdate so tests can mock this wrapper instead of
+        New-Object -ComObject (which Pester cannot mock under PowerShell 5.1).
+    .OUTPUTS
+        Microsoft.Update.Session COM object.
+    #>
+    [CmdletBinding()]
+    param()
+
+    New-Object -ComObject "Microsoft.Update.Session" -ErrorAction Stop
+}
+
+function Get-WindowsUpdateSystemInfo {
+    <#
+    .SYNOPSIS
+        Creates a Microsoft.Update.SystemInfo COM object (wrapper for mocking in tests).
+    .DESCRIPTION
+        Creates the Windows Update Agent SystemInfo COM object. Separated from
+        Get-PendingWindowsUpdate so tests can mock this wrapper instead of
+        New-Object -ComObject (which Pester cannot mock under PowerShell 5.1).
+    .OUTPUTS
+        Microsoft.Update.SystemInfo COM object.
+    #>
+    [CmdletBinding()]
+    param()
+
+    New-Object -ComObject "Microsoft.Update.SystemInfo" -ErrorAction SilentlyContinue
+}
+
+function Test-RebootPendingRegistryPath {
+    <#
+    .SYNOPSIS
+        Tests whether a registry path exists (wrapper for mocking in tests).
+    .DESCRIPTION
+        Tests whether a registry path exists. Separated from
+        Get-PendingWindowsUpdate so tests can mock this wrapper instead of
+        Test-Path (which Pester cannot mock under PowerShell 5.1).
+    .PARAMETER Path
+        Registry path to test.
+    .OUTPUTS
+        Boolean.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$Path
+    )
+
+    Test-Path $Path -ErrorAction SilentlyContinue
+}
+
 function Get-PendingWindowsUpdate {
     <#
     .SYNOPSIS
@@ -26,7 +81,7 @@ function Get-PendingWindowsUpdate {
 
     try {
         # Create Windows Update Session
-        $session = New-Object -ComObject "Microsoft.Update.Session" -ErrorAction Stop
+        $session = Get-WindowsUpdateSession
         $searcher = $session.CreateUpdateSearcher()
 
         # Configure search: only non-installed, non-hidden (unless requested)
@@ -92,7 +147,7 @@ function Get-PendingWindowsUpdate {
         $pendingReboot = $false
         $pendingRebootReason = ''
         try {
-            $sysInfo = New-Object -ComObject "Microsoft.Update.SystemInfo" -ErrorAction SilentlyContinue
+            $sysInfo = Get-WindowsUpdateSystemInfo
             if ($sysInfo -and $sysInfo.RebootRequired) {
                 $pendingReboot = $true
                 $pendingRebootReason = 'Windows Update Agent reports reboot required'
@@ -109,7 +164,7 @@ function Get-PendingWindowsUpdate {
                 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\PostRebootReporting'
             )
             foreach ($path in $regPaths) {
-                if (Test-Path $path -ErrorAction SilentlyContinue) { $pendingReboot = $true; break }
+                if (Test-RebootPendingRegistryPath -Path $path) { $pendingReboot = $true; break }
             }
         } catch {
             Write-Verbose "Failed to check registry for pending reboot: $($_.Exception.Message)"

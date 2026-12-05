@@ -1,11 +1,12 @@
 # Test file for Get-PendingWindowsUpdate (F-18: reboot-pending)
 # Pester is imported by the test runner (CI workflow)
-# Under Pester v6 / PowerShell 5.1, Mock works with dot-sourced functions
-# (see Kev.Tests.ps1). function global: shadows do NOT work due to scope
-# isolation. Use Mock for all cmdlet replacement.
+# Under Pester v6 / PowerShell 5.1, Mock works with user-defined functions
+# (see Kev.Tests.ps1). Get-PendingWindowsUpdate delegates to wrapper functions
+# (Get-WindowsUpdateSession, Get-WindowsUpdateSystemInfo, Test-RebootPendingRegistryPath)
+# so tests can Mock those instead of New-Object -ComObject / Test-Path.
 
 Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
-    # Dot-source the function under test
+    # Dot-source the function under test (includes wrapper functions)
     $repoRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
 
@@ -37,15 +38,8 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         } -Force
         $mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
 
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $script:mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $script:mockSystemInfo }
-            return $null
-        }
-
-        $script:mockSession = $mockSession
-        $script:mockSystemInfo = $mockSystemInfo
+        Mock Get-WindowsUpdateSession { return $mockSession }
+        Mock Get-WindowsUpdateSystemInfo { return $mockSystemInfo }
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'AFFECTED'
@@ -70,15 +64,8 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         } -Force
         $mockSystemInfo = [PSCustomObject]@{ RebootRequired = $false }
 
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $script:mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $script:mockSystemInfo }
-            return $null
-        }
-
-        $script:mockSession = $mockSession
-        $script:mockSystemInfo = $mockSystemInfo
+        Mock Get-WindowsUpdateSession { return $mockSession }
+        Mock Get-WindowsUpdateSystemInfo { return $mockSystemInfo }
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'NOT AFFECTED'
@@ -96,14 +83,7 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             return $mockSearcher
         } -Force
 
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $script:mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $script:mockSystemInfo }
-            return $null
-        }
-
-        $script:mockSession = $mockSession
+        Mock Get-WindowsUpdateSession { return $mockSession }
 
         $result = Get-PendingWindowsUpdate
         $result.Status | Should -Be 'ERROR'
@@ -126,15 +106,8 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
         } -Force
         $mockSystemInfo = [PSCustomObject]@{ RebootRequired = $true }
 
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $script:mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $script:mockSystemInfo }
-            return $null
-        }
-
-        $script:mockSession = $mockSession
-        $script:mockSystemInfo = $mockSystemInfo
+        Mock Get-WindowsUpdateSession { return $mockSession }
+        Mock Get-WindowsUpdateSystemInfo { return $mockSystemInfo }
 
         $result = Get-PendingWindowsUpdate
         $result.PendingReboot | Should -Be $true
@@ -155,21 +128,13 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
             return $mockSearcher
         } -Force
 
-        Mock New-Object {
-            param($TypeName, $ErrorAction)
-            if ($TypeName -eq 'Microsoft.Update.Session') { return $script:mockSession }
-            if ($TypeName -eq 'Microsoft.Update.SystemInfo') { return $script:mockSystemInfo }
-            return $null
-        }
-
-        Mock Test-Path {
-            param($Path, $ErrorAction)
+        Mock Get-WindowsUpdateSession { return $mockSession }
+        Mock Get-WindowsUpdateSystemInfo { return $null }
+        Mock Test-RebootPendingRegistryPath {
+            param($Path)
             if ($Path -like '*RebootPending') { return $true }
             return $false
         }
-
-        $script:mockSession = $mockSession
-        $script:mockSystemInfo = $null
 
         $result = Get-PendingWindowsUpdate
         $result.PendingReboot | Should -Be $true

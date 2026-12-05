@@ -1,3 +1,55 @@
+function Get-LocalSoftwareBuildInfoOS {
+    <#
+    .SYNOPSIS
+        Gets Win32_OperatingSystem (wrapper for mocking in tests).
+    .DESCRIPTION
+        Queries Win32_OperatingSystem via CIM. Separated from
+        Get-WindowsBuildInfo so tests can mock this wrapper instead of
+        the built-in Get-CimInstance cmdlet (which Pester cannot mock
+        under PowerShell 5.1).
+    .OUTPUTS
+        Win32_OperatingSystem object.
+    #>
+    [CmdletBinding()]
+    param()
+
+    Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+}
+
+function Get-LocalSoftwareBuildInfoProcessor {
+    <#
+    .SYNOPSIS
+        Gets Win32_Processor (wrapper for mocking in tests).
+    .DESCRIPTION
+        Queries Win32_Processor via CIM. Separated from
+        Get-WindowsBuildInfo so tests can mock this wrapper instead of
+        the built-in Get-CimInstance cmdlet.
+    .OUTPUTS
+        Win32_Processor object(s).
+    #>
+    [CmdletBinding()]
+    param()
+
+    Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+}
+
+function Get-LocalSoftwareBuildInfoUBR {
+    <#
+    .SYNOPSIS
+        Gets Windows UBR from registry (wrapper for mocking in tests).
+    .DESCRIPTION
+        Reads the UBR value from HKLM:\...\CurrentVersion. Separated from
+        Get-WindowsBuildInfo so tests can mock this wrapper instead of
+        the built-in Get-ItemProperty cmdlet.
+    .OUTPUTS
+        The UBR value (integer or $null).
+    #>
+    [CmdletBinding()]
+    param()
+
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
+}
+
 function Get-WindowsBuildInfo {
     <#
     .SYNOPSIS
@@ -6,9 +58,12 @@ function Get-WindowsBuildInfo {
     .OUTPUTS
         PSCustomObject with BuildNumber, UBR, FullVersion, Channel, InstallDate, LastBoot, OSCaption, Version, Edition, Architecture
     #>
+    [CmdletBinding()]
+    param()
+
     try {
-        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-        $ubrRaw = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
+        $os = Get-LocalSoftwareBuildInfoOS
+        $ubrRaw = Get-LocalSoftwareBuildInfoUBR
 
         # Validate UBR - must be a valid integer. Missing UBR is $null (not 0) so that
         # callers can distinguish "UBR retrieved" from "UBR unavailable" and mark the
@@ -36,7 +91,7 @@ function Get-WindowsBuildInfo {
         # Get architecture
         $architecture = $null
         try {
-            $procArch = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1 Architecture
+            $procArch = Get-LocalSoftwareBuildInfoProcessor
             $architecture = switch ($procArch.Architecture) {
                 0 { "x86" }
                 1 { "MIPS" }
@@ -60,8 +115,6 @@ function Get-WindowsBuildInfo {
         } catch {
             Write-Warning "Unable to retrieve release channel: $($_.Exception.Message)"
         }
-
-        $fullBuild = "10.0.$($os.BuildNumber).$ubr"
 
         [PSCustomObject]@{
             BuildNumber   = $os.BuildNumber
