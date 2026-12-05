@@ -23,10 +23,21 @@ function Invoke-WingetProcess {
 
     try {
         $process = Start-Process -FilePath $WinGetPath `
-            -ArgumentList @('upgrade','--disable-interactivity') `
-            -NoNewWindow -PassThru -Wait `
+            -ArgumentList @('upgrade', '--source', 'winget', '--disable-interactivity', '--accept-source-agreements') `
+            -NoNewWindow -PassThru `
             -RedirectStandardOutput $outputFile `
             -RedirectStandardError $errorFile 2>$null
+        if (-not $process.WaitForExit(120000)) {
+            try { $process.Kill() } catch { Write-Verbose "Failed to kill timed-out winget process: $($_.Exception.Message)" }
+            Remove-Item $outputFile -ErrorAction SilentlyContinue
+            Remove-Item $errorFile  -ErrorAction SilentlyContinue
+            return [PSCustomObject]@{
+                ExitCode       = $null
+                StandardOutput = $null
+                StandardError  = 'winget upgrade timed out after 120 seconds'
+                ProcessFailed  = $true
+            }
+        }
         $exitCode = $process.ExitCode
         $output   = Get-Content $outputFile -Raw -ErrorAction SilentlyContinue
         $stderr   = Get-Content $errorFile -Raw -ErrorAction SilentlyContinue

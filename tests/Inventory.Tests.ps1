@@ -214,4 +214,25 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
         $result = Get-LocalSoftwareInventory
         $result.Inventory | Where-Object { $_.Name -eq 'NoId App' } | Should -HaveCount 1
     }
+
+    It 'Parses winget Version without leaking Available column (CI-02)' {
+        Mock Get-LocalSoftwareInventoryRegistry { @() }
+        Mock Get-LocalSoftwareInventoryWinget {
+            param($Scope)
+            if ($Scope -eq 'machine') {
+                return @(
+                    "Name             Id               Version         Available       Source",
+                    "------------------------------------------------------------------------",
+                    "Google Chrome    Google.Chrome    158.0.8127.89   158.0.8127.108  winget"
+                )
+            }
+            return @()
+        }
+        Mock Get-LocalSoftwareInventoryAppx { @() }
+
+        $result = Get-LocalSoftwareInventory
+        $chrome = $result.Inventory | Where-Object { $_.Id -eq 'Google.Chrome' } | Select-Object -First 1
+        $chrome | Should -Not -BeNullOrEmpty
+        $chrome.Version | Should -Be '158.0.8127.89'
+    }
 }

@@ -165,7 +165,11 @@ function Get-LocalSoftwareInventory {
             $namePos = $header.IndexOf('Name')
             $idPos = $header.IndexOf('Id')
             $verPos = $header.IndexOf('Version')
+            $availPos = $header.IndexOf('Available')
             $srcPos = $header.IndexOf('Source')
+            $verEndPos = -1
+            if ($availPos -gt $verPos) { $verEndPos = $availPos }
+            elseif ($srcPos -gt $verPos) { $verEndPos = $srcPos }
             for ($i = $headerIndex + 1; $i -lt $lines.Count; $i++) {
                 $line = $lines[$i]
                 if (-not $line -or $line -match '^[-\s]*$') { continue }
@@ -180,8 +184,8 @@ function Get-LocalSoftwareInventory {
                     $len = [math]::Min($verPos - $idPos, $line.Length - $idPos)
                     $id = $line.Substring($idPos, $len).Trim()
                 }
-                if ($verPos -ge 0 -and $srcPos -gt $verPos -and $line.Length -gt $verPos) {
-                    $len = [math]::Min($srcPos - $verPos, $line.Length - $verPos)
+                if ($verPos -ge 0 -and $verEndPos -gt $verPos -and $line.Length -gt $verPos) {
+                    $len = [math]::Min($verEndPos - $verPos, $line.Length - $verPos)
                     $version = $line.Substring($verPos, $len).Trim()
                 } elseif ($verPos -ge 0 -and $line.Length -gt $verPos) {
                     $version = $line.Substring($verPos).Trim()

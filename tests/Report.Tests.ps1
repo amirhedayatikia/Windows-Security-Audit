@@ -356,4 +356,37 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         $md | Should -Match 'KEV assessment: ERROR'
         $md | Should -Not -Match 'No critical findings'
     }
+
+    It 'REP-08 (CI-01): Single-row Pending Windows Updates table renders on one Markdown row' {
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{
+                CheckId          = 'SEC-WU-001'
+                Name             = 'Pending Windows Updates'
+                Status           = 'AFFECTED'
+                Severity         = 'Medium'
+                Summary          = '1 update pending'
+                Reason           = '1 update'
+                Evidence         = @('1 update')
+                Source           = 'WUA'
+                Timestamp        = (Get-Date).ToString('o')
+                Confidence       = 'High'
+                Items            = @(
+                    [PSCustomObject]@{
+                        Title    = 'Security Intelligence Update'
+                        KB       = 'KB2267602'
+                        Category = 'Definition Updates'
+                        Severity = 'Unknown'
+                        SizeMB   = 10.5
+                    }
+                )
+                Error            = $null
+                PendingReboot    = $false
+                SearchCriteria   = 'IsInstalled=0 AND IsHidden=0'
+                SearchResultCode = 2
+            }
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep08.md')
+        $md | Should -Match '\| Security Intelligence Update \| KB2267602 \| Definition Updates \| Unknown \| 10\.5 MB \|'
+    }
 }

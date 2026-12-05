@@ -74,7 +74,7 @@ Describe "ConvertFrom-WingetUpgradeOutput" {
 }
 
 Describe "Get-WingetUpdate availability check" {
-    BeforeEach {
+    BeforeAll {
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $repoRoot 'functions\6.Get-WingetUpdate.ps1')
         . (Join-Path $repoRoot 'functions\3.Get-KevVulnerabilityStatus.ps1')
@@ -83,5 +83,20 @@ Describe "Get-WingetUpdate availability check" {
     It 'Returns Unavailable when winget executable is missing' {
         $result = Get-WingetUpdate -WinGetPath "nonexistent_winget.exe"
         $result.Status | Should -Be "Unavailable"
+    }
+
+    It 'Returns ExecutionFailed when Invoke-WingetProcess times out (CI-03)' {
+        Mock Invoke-WingetProcess {
+            return [PSCustomObject]@{
+                ExitCode       = $null
+                StandardOutput = $null
+                StandardError  = 'winget upgrade timed out after 120 seconds'
+                ProcessFailed  = $true
+            }
+        }
+
+        $result = Get-WingetUpdate -WinGetPath "powershell.exe"
+        $result.Status | Should -Be "ExecutionFailed"
+        $result.Error | Should -Match "timed out"
     }
 }

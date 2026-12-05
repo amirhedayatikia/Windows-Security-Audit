@@ -270,7 +270,15 @@ function Write-AuditReportMarkdown {
     function AddTable($hdrs,$rows) {
         $null = $report.AppendLine("| " + ($hdrs -join " | ") + " |")
         $null = $report.AppendLine("| " + (($hdrs | ForEach-Object { "---" }) -join " | ") + " |")
-        $rows | ForEach-Object { $null = $report.AppendLine("| " + ($_ -join " | ") + " |") }
+        if ($null -eq $rows) { return }
+        # If PowerShell unwrapped a single-row table into a flat array of strings, render it as one row
+        if ($rows -is [array] -and $rows.Count -gt 0 -and ($rows[0] -isnot [array])) {
+            $null = $report.AppendLine("| " + ($rows -join " | ") + " |")
+            return
+        }
+        foreach ($row in $rows) {
+            $null = $report.AppendLine("| " + ($row -join " | ") + " |")
+        }
     }
     function Clean($s) { ([string]$s) -replace '\|', ' ' -replace '\r?\n', ' ' }
 
