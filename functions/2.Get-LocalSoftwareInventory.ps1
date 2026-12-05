@@ -236,7 +236,7 @@ function Get-LocalSoftwareInventory {
 
     # --- Deduplicate by (Id, Scope, Architecture) - preserve first occurrence ---
     $seen = @{}
-    $deduped = foreach ($r in $results) {
+    $deduped = @(foreach ($r in $results) {
         if ($null -eq $r.Id -or $r.Id -eq '') {
             $r
         } else {
@@ -246,6 +246,30 @@ function Get-LocalSoftwareInventory {
                 $r
             }
         }
+    })
+
+    # --- Cross-source dedupe metadata (R6-07 / R4-07): attach NormalizedKey & DuplicateOf ---
+    # Preserves per-source records transparently while linking duplicates across Registry / MSIX / winget.
+    # Primary source preference: Registry (0) > MSIX/AppX (1) > winget (2).
+    $sourcePriority = @{ 'Registry' = 0; 'MSIX/AppX' = 1; 'winget' = 2 }
+    $primaryByNormKey = @{}
+    $orderedForCrossDedupe = $deduped | Sort-Object {
+        if ($sourcePriority.ContainsKey($_.Source)) { $sourcePriority[$_.Source] } else { 9 }
+    }
+    foreach ($item in $orderedForCrossDedupe) {
+        $normName = (([string]$item.Name).ToLowerInvariant() -replace '[^a-z0-9]+', '')
+        $normVer  = (([string]$item.Version).ToLowerInvariant().Trim() -replace '\.0+$', '')
+        $normKey  = if ($normName) { "$normName|$normVer" } else { '' }
+        $dupOf    = $null
+        if ($normKey) {
+            if ($primaryByNormKey.ContainsKey($normKey)) {
+                $dupOf = $primaryByNormKey[$normKey]
+            } else {
+                $primaryByNormKey[$normKey] = "$($item.Source):$($item.Id)"
+            }
+        }
+        $item | Add-Member -NotePropertyName 'NormalizedKey' -NotePropertyValue $normKey -Force
+        $item | Add-Member -NotePropertyName 'DuplicateOf' -NotePropertyValue $dupOf -Force
     }
 
     # Compute coverage metadata
@@ -256,14 +280,17 @@ function Get-LocalSoftwareInventory {
             $successfulSources += $r.Source
         }
     }
+    $crossSourceDupCount = @($deduped | Where-Object { $null -ne $_.DuplicateOf }).Count
     $coverage = @{
-        TotalCount        = $deduped.Count
-        AttemptedSources  = $attemptedSources
-        SuccessfulSources = $successfulSources
-        FailedSources     = $failedSources
-        RegistryCount     = @($deduped | Where-Object Source -eq 'Registry').Count
-        WingetCount       = @($deduped | Where-Object Source -eq 'winget').Count
-        MSIXCount         = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
+        TotalCount                = $deduped.Count
+        UniqueAppCount            = $deduped.Count - $crossSourceDupCount
+        CrossSourceDuplicateCount = $crossSourceDupCount
+        AttemptedSources          = $attemptedSources
+        SuccessfulSources         = $successfulSources
+        FailedSources             = $failedSources
+        RegistryCount             = @($deduped | Where-Object Source -eq 'Registry').Count
+        WingetCount               = @($deduped | Where-Object Source -eq 'winget').Count
+        MSIXCount                 = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
     }
 
     return [PSCustomObject]@{

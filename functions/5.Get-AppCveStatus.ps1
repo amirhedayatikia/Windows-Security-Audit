@@ -57,9 +57,11 @@ function Get-AppCveStatus {
     # because WinGet package IDs (e.g., "Microsoft.Edge") do not reliably map to
     # NVD CPE vendor/product names (e.g., vendor might be "microsoft_corporation"
     # not "microsoft", product might be "edge" or "edge_browser").
-    if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Product)) {
+    if ([string]::IsNullOrWhiteSpace($Vendor) -or [string]::IsNullOrWhiteSpace($Product) -or
+        [string]::IsNullOrWhiteSpace($Version) -or $Version -match '^(?i)(N/A|Unknown)$') {
         $vendorDisplay = if ([string]::IsNullOrWhiteSpace($Vendor)) { 'MISSING' } else { $Vendor }
         $productDisplay = if ([string]::IsNullOrWhiteSpace($Product)) { 'MISSING' } else { $Product }
+        $versionDisplay = if ([string]::IsNullOrWhiteSpace($Version)) { 'MISSING' } else { $Version }
         return [PSCustomObject]@{
             CheckId    = $checkId
             Name       = $Name
@@ -69,9 +71,9 @@ function Get-AppCveStatus {
             CPE        = $null
             Status     = "NOT ASSESSED"
             Severity   = "Informational"
-            Summary    = "Application CVE correlation not assessed - vendor/product mapping unavailable"
-            Reason     = "Cannot determine CPE vendor/product for '$Name'. Provide explicit Vendor and Product parameters (e.g., -Vendor 'microsoft_corporation' -Product 'edge'). WinGet package IDs do not reliably map to NVD CPE vendor/product names."
-            Evidence   = @("Name: $Name", "Vendor provided: $vendorDisplay", "Product provided: $productDisplay")
+            Summary    = "Application CVE correlation not assessed - vendor/product/version mapping unavailable"
+            Reason     = "Cannot determine valid CPE for '$Name' (Vendor=$vendorDisplay, Product=$productDisplay, Version=$versionDisplay)."
+            Evidence   = @("Name: $Name", "Vendor provided: $vendorDisplay", "Product provided: $productDisplay", "Version: $versionDisplay")
             Source     = $source
             Timestamp  = $now
             Confidence = "N/A"
@@ -98,7 +100,7 @@ function Get-AppCveStatus {
         # CPE 2.3 escaping: backslash-escape special chars
         # Characters that MUST be escaped: \ * ? " ' : ; , = ( ) [ ] { } @ $ ^ ` ~ ! # % & + = < > | ~ ` space tab newline
         # We escape: \ * ? : [ ] @ ( ) space
-        return $s -replace '\\', '\\\\' -replace '\*', '\\*' -replace '\?', '\\?' -replace ':', '\\:' -replace '\[', '\\[' -replace '\]', '\\]' -replace '@', '\\@' -replace '\(', '\\(' -replace '\)', '\)' -replace ' ', '\ '
+        return $s -replace '\\', '\\' -replace '\*', '\*' -replace '\?', '\?' -replace ':', '\:' -replace '\[', '\[' -replace '\]', '\]' -replace '@', '\@' -replace '\(', '\(' -replace '\)', '\)' -replace ' ', '\ '
     }
     $cpeVendor = & $escapeCpe $Vendor
     $cpeProduct = & $escapeCpe $Product
@@ -112,7 +114,10 @@ function Get-AppCveStatus {
 
     try {
         $response = Invoke-AuditRestMethod -Uri $nvdUrl -TimeoutSec 30
-        $totalResults = if ($null -ne $response.totalResults) { [int]$response.totalResults } else { 0 }
+        if ($null -eq $response -or $null -eq $response.totalResults) {
+            throw "Malformed NVD API response: missing totalResults field"
+        }
+        $totalResults = [int]$response.totalResults
         $vulns = @()
         if ($response.vulnerabilities) {
             foreach ($v in $response.vulnerabilities) {

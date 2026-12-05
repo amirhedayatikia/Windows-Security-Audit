@@ -113,8 +113,12 @@ function Get-AuditData {
         $auditComplete = $false
     }
 
-    # Get module version dynamically
-    $moduleVersion = try { (Get-Module win11-cve-audit -ListAvailable).Version.ToString() } catch { '1.2.0' }
+    # Get module version dynamically from manifest (R6-06)
+    $moduleVersion = if (Get-Command Get-AuditModuleVersion -ErrorAction SilentlyContinue) {
+        Get-AuditModuleVersion
+    } else {
+        try { (Get-Module win11-cve-audit -ListAvailable | Select-Object -First 1).Version.ToString() } catch { '0.0.0' }
+    }
 
     return [PSCustomObject]@{
         AuditDate            = $auditDate

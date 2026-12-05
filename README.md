@@ -148,36 +148,44 @@ Windows-Security-Audit/
    New-AuditReport
    ```
 
-## Security Considerations
+## Security, Privacy & Methodology Notes
 
 This script is **read-only** and performs no system modifications:
-- Only reads local registry and system information
-- Only queries public, unauthenticated APIs (outbound HTTPS requests are sent to CISA KEV, MSRC SUG, and `winget` sources; no personal or machine-identifying telemetry is transmitted)
-- TLS 1.2+ enabled for all HTTPS connections (via `Invoke-AuditRestMethod`)
-- No telemetry or persistence
+- **Outbound network requests (default audit):**
+  - `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` — downloads the public CISA KEV catalog (no local host data sent).
+  - `https://api.msrc.microsoft.com/sug/v2.0/en-US/affectedProduct?...` — queries public MSRC Security Update Guide advisories by CVE ID only (no local OS build, username, or software list is transmitted).
+  - Local `winget` CLI and Windows Update Agent (COM) contact Microsoft/winget update endpoints using standard Windows client behavior.
+  - Optional standalone helpers `Get-AppCveStatus` (NVD API v2.0) and `Get-SupportLifecycleStatus` (`endoflife.date`) are **not called** by the default audit.
+- **Report sensitivity:** Generated audit reports contain your full local application inventory (including user-scoped apps and exact versions), OS build/UBR, and security control posture. Treat saved reports as sensitive operational data and do not publish them to public repositories without sanitization.
+- **KEV matching & confidence levels:**
+  - **High confidence:** Direct MSRC `fixedBuildNumber` match for the host's exact build line (`10.0.<build>.*`), or explicit build-line `known_not_affected` status.
+  - **Medium confidence:** UBR-only comparison via documented Windows 11 enablement-package shared servicing branches (`22631 -> 22621`, `26200 -> 26100`, `26300 -> 26200/26100`) when MSRC has no direct row for the newer enablement-package build, or build-line `known_affected` with no `fixedBuildNumber` yet. Never matches across unrelated OS branches.
+  - **Low confidence (`UNKNOWN`):** Insufficient MSRC metadata (e.g., pre-2009 legacy CVEs or advisories without a matching servicing branch).
+- **Application CVEs:** Explicitly reported as **`NOT ASSESSED`** in default reports to avoid false precision from heuristic name-to-CPE matching.
+- **Transport security:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence.
 
 See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.
 
 ## Tests
 
-Regression tests live under `tests/` and run under Pester 6+:
+Regression tests live under `tests/` (9 files, 114 tests) and run under Pester 6.2.0:
 
 | Test file | Covers |
 |-----------|--------|
-| `tests/Winget.Tests.ps1` | winget output parsing and availability check |
-| `tests/Report.Tests.ps1` | assessment result model, counters, overall status, report helpers |
-| `tests/Kev.Tests.ps1` | KEV vulnerability status evaluation (KEV-01..KEV-10) |
-| `tests/SecurityFeature.Tests.ps1` | security feature collectors (M3) |
-| `tests/Syntax.Tests.ps1` | syntax validation for all `.ps1`/`.psm1`/`.psd1` files |
-| `tests/Inventory.Tests.ps1` | inventory dedupe/failures (F-15) |
-| `tests/BuildInfo.Tests.ps1` | Windows build info (F-16) |
-| `tests/PendingUpdate.Tests.ps1` | pending Windows Updates / reboot-pending (F-18) |
+| `tests/Winget.Tests.ps1` | winget output parsing, source agreements, timeout, and failure paths |
+| `tests/Report.Tests.ps1` | assessment result model, counters, hermetic per-collector failures, entry-script AST contract |
+| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-21`), real MSRC SUG/KEV fixtures, shared servicing branches, `productStatus` |
+| `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (34 tests) |
+| `tests/Syntax.Tests.ps1` | AST syntax validation for all `.ps1`/`.psm1`/`.psd1` files + broken-file self-test |
+| `tests/Inventory.Tests.ps1` | multi-source inventory dedupe, `NormalizedKey`/`DuplicateOf` cross-source metadata, failures |
+| `tests/BuildInfo.Tests.ps1` | Windows build info, missing UBR, ARM64, channel detection |
+| `tests/PendingUpdate.Tests.ps1` | pending Windows Updates, reboot-pending, elevation handling |
+| `tests/Helpers.Tests.ps1` | `Compare-Version`, `Get-SupportLifecycleStatus`, `Get-AppCveStatus`, `Invoke-AuditRestMethod`, `Get-AuditModuleVersion` |
 
-Run all tests with Pester:
+Run all tests with:
 
 ```powershell
-Import-Module Pester -MinimumVersion 6.0
-Invoke-Pester -Path tests
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\run-tests.ps1 -Output Normal
 ```
 
 ## Contributing

@@ -648,10 +648,22 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         { Get-KevVulnerabilityStatus -BuildInfo $badBuild -LookbackMonths 0 } | Should -Throw
     }
 
-    It 'KEV-14 (R-01): Parses real MSRC SUG and CISA KEV JSON fixtures accurately' {
+    It 'KEV-14 (R-01/R6-01): Real MSRC SUG fixtures prove 26100/26200/26300 and 22621/22631 shared branches' {
         $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
         $script:realKevFixture = Get-Content (Join-Path $fixturesDir 'kev-sample.json') -Raw | ConvertFrom-Json
         $script:realSugFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-sample.json') -Raw | ConvertFrom-Json
+        $script:realBranchFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-statuses-and-branches.json') -Raw | ConvertFrom-Json
+
+        # Verify committed msrc-sug-sample.json contains real 26100, 26200, and 26300 rows with identical KB5127648 / UBR 9711
+        $fixedBuildsInFixture = @($script:realSugFixture.value | ForEach-Object { $_.kbArticles[0].fixedBuildNumber })
+        $fixedBuildsInFixture | Should -Contain '10.0.26100.9711'
+        $fixedBuildsInFixture | Should -Contain '10.0.26200.9711'
+        $fixedBuildsInFixture | Should -Contain '10.0.26300.9711'
+
+        # Verify committed Nickel fixture contains real 22621 and 22631 rows with identical KB5034765 / UBR 3155
+        $nickelFixed = @($script:realBranchFixture.nickelShared | ForEach-Object { $_.kbArticles[0].fixedBuildNumber })
+        $nickelFixed | Should -Contain '10.0.22621.3155'
+        $nickelFixed | Should -Contain '10.0.22631.3155'
 
         Mock Invoke-AuditRestMethod {
             param($Uri, $Headers, $TimeoutSec)
@@ -664,11 +676,39 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $patchedResult = Get-KevVulnerabilityStatus -BuildInfo $patchedBuild -LookbackMonths 0
         $patchedResult.Count | Should -Be 3
         $patchedResult[0].Status | Should -Be 'PATCHED'
+        $patchedResult[0].Confidence | Should -Be 'High'
         $patchedResult[0].FixedBuild | Should -Be '10.0.26100.9711'
         $patchedResult[0].KB | Should -Be 'KB5127648'
         $patchedResult[0].CVSS | Should -Be '8.8'
         $patchedResult[0].Severity | Should -Be 'Important'
 
+        # Direct 26300 match from committed real fixture -> High confidence
+        $patched26300Direct = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res26300Direct = Get-KevVulnerabilityStatus -BuildInfo $patched26300Direct -LookbackMonths 0
+        $res26300Direct[0].Status | Should -Be 'PATCHED'
+        $res26300Direct[0].Confidence | Should -Be 'High'
+        $res26300Direct[0].FixedBuild | Should -Be '10.0.26300.9711'
+
+        # Shared-branch fallback on real pre-26H2 CVE-2026-68820 fixture (24H2/25H2 rows only) -> Medium confidence
+        $script:germanOnlySug = [PSCustomObject]@{ value = $script:realBranchFixture.germanShared }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:realKevFixture }
+            elseif ($Uri -like "*affectedProduct*") { return $script:germanOnlySug }
+            throw "Unexpected URI: $Uri"
+        }
+        $resShared = Get-KevVulnerabilityStatus -BuildInfo $patched26300Direct -LookbackMonths 0
+        $resShared[0].Status | Should -Be 'PATCHED'
+        $resShared[0].Confidence | Should -Be 'Medium'
+        $resShared[0].FixedBuild | Should -Be '10.0.26200.9168'
+
+        # Vulnerable build on 26100 -> VULNERABLE
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:realKevFixture }
+            elseif ($Uri -like "*affectedProduct*") { return $script:realSugFixture }
+            throw "Unexpected URI: $Uri"
+        }
         $vulnBuild = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9000; FullBuild = "10.0.26100.9000" }
         $vulnResult = Get-KevVulnerabilityStatus -BuildInfo $vulnBuild -LookbackMonths 0
         $vulnResult[0].Status | Should -Be 'VULNERABLE'
@@ -830,12 +870,17 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].FixedBuild | Should -Be '10.0.26300.9711'
     }
 
-    It 'KEV-18 (R4-01): Real MSRC SUG productStatus="Known Not Affected" (no isAffected) returns NOT AFFECTED' {
+    It 'KEV-18 (R4-01/R6-02): Real MSRC SUG snake_case productStatus="known_not_affected" returns NOT AFFECTED' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $statusFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-statuses-and-branches.json') -Raw | ConvertFrom-Json
+        $realStatusString = [string]$statusFixture.knownNotAffectedSample[0].productStatus
+        $realStatusString | Should -Be 'known_not_affected'
+
         $script:mockKevFeed = @{
             vulnerabilities = @(
                 @{
                     cveID                      = "CVE-2026-99001"
-                    vulnerabilityName          = "Real productStatus Not Affected Test"
+                    vulnerabilityName          = "Real MSRC known_not_affected Test"
                     vendorProject              = "Microsoft"
                     product                    = "Windows 11"
                     dateAdded                  = "2026-10-13"
@@ -848,7 +893,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
                 @{
                     product            = "Windows 11 Version 24H2 for x64-based Systems"
                     baseProductVersion = "10.0.26100.0"
-                    productStatus      = "Known Not Affected"
+                    productStatus      = $realStatusString
                     baseScore          = "0"
                     severity           = "None"
                     kbArticles         = @()
@@ -870,12 +915,17 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Confidence | Should -Be 'High'
     }
 
-    It 'KEV-19 (R4-01): Real MSRC SUG productStatus="Known Affected" with no FixedBuild returns VULNERABLE (Medium)' {
+    It 'KEV-19 (R4-01/R6-02): Real MSRC SUG snake_case productStatus="known_affected" with no FixedBuild returns VULNERABLE (Medium)' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $statusFixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-statuses-and-branches.json') -Raw | ConvertFrom-Json
+        $realAffectedString = [string]$statusFixture.knownAffectedSample[0].productStatus
+        $realAffectedString | Should -Be 'known_affected'
+
         $script:mockKevFeed = @{
             vulnerabilities = @(
                 @{
                     cveID                      = "CVE-2026-99002"
-                    vulnerabilityName          = "Zero-Day Known Affected Test"
+                    vulnerabilityName          = "Zero-Day known_affected Test"
                     vendorProject              = "Microsoft"
                     product                    = "Windows 11"
                     dateAdded                  = "2026-10-13"
@@ -888,7 +938,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
                 @{
                     product            = "Windows 11 Version 24H2 for x64-based Systems"
                     baseProductVersion = "10.0.26100.0"
-                    productStatus      = "Known Affected"
+                    productStatus      = $realAffectedString
                     baseScore          = "8.8"
                     severity           = "Critical"
                     kbArticles         = @()
@@ -908,6 +958,98 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res.Count | Should -Be 1
         $res[0].Status | Should -Be 'VULNERABLE'
         $res[0].Confidence | Should -Be 'Medium'
-        $res[0].ConfidenceReason | Should -Match 'Known Affected'
+        $res[0].ConfidenceReason | Should -Match 'known_affected'
+    }
+
+    It 'KEV-20 (R6-03): Build-line known_not_affected wins even when another build line has a fixed row' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99003"
+                    vulnerabilityName          = "Cross-Line Not Affected Scoping Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-13"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 22H2 for x64-based Systems"
+                    baseProductVersion = "10.0.22621.0"
+                    productStatus      = "fixed"
+                    baseScore          = "7.8"
+                    severity           = "Important"
+                    kbArticles         = @(
+                        @{ articleName = "5032190"; fixedBuildNumber = "10.0.22621.2715" }
+                    )
+                },
+                @{
+                    product            = "Windows 11 Version 24H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26100.0"
+                    productStatus      = "known_not_affected"
+                    baseScore          = "0"
+                    severity           = "None"
+                    kbArticles         = @()
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26100 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26100 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'NOT AFFECTED'
+        $res[0].Confidence | Should -Be 'High'
+    }
+
+    It 'KEV-21 (R6-05): Malformed dateAdded does not abort KEV assessment' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99004"
+                    vulnerabilityName          = "Malformed Date Resilience Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "not-a-valid-date"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 24H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26100.0"
+                    productStatus      = "fixed"
+                    baseScore          = "7.5"
+                    severity           = "Important"
+                    kbArticles         = @(
+                        @{ articleName = "5127648"; fixedBuildNumber = "10.0.26100.9711" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26100 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26100 -LookbackMonths 12
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'PATCHED'
+        $res[0].DateAdded | Should -Be 'not-a-valid-date'
     }
 }

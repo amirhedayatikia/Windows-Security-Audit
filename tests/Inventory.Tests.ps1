@@ -235,4 +235,48 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
         $chrome | Should -Not -BeNullOrEmpty
         $chrome.Version | Should -Be '158.0.8127.89'
     }
+
+    It 'INV-09 (R6-07): Tags cross-source duplicates with NormalizedKey and DuplicateOf while keeping per-source transparency' {
+        $pathHKLM = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Git'
+        $mockRegistryItems = @(
+            [PSCustomObject]@{
+                PSChildName     = 'Git_is1'
+                SourcePath      = $pathHKLM
+                DisplayName     = 'Git'
+                DisplayVersion  = '2.56.1'
+                Publisher       = 'The Git Development Community'
+                InstallLocation = 'C:\Program Files\Git'
+                InstallDate     = '20260101'
+            }
+        )
+        Mock Get-LocalSoftwareInventoryRegistry {
+            param($Paths)
+            $prefix = $Paths[0] -replace '\*$', ''
+            $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
+        }
+        Mock Get-LocalSoftwareInventoryWinget {
+            param($Scope)
+            if ($Scope -eq 'machine') {
+                return @(
+                    "Name    Id          Version  Source",
+                    "-----------------------------------",
+                    "Git     Git.Git     2.56.1   winget"
+                )
+            }
+            return @()
+        }
+        Mock Get-LocalSoftwareInventoryAppx { @() }
+
+        $result = Get-LocalSoftwareInventory
+        $regGit = $result.Inventory | Where-Object { $_.Source -eq 'Registry' -and $_.Name -eq 'Git' } | Select-Object -First 1
+        $wgGit  = $result.Inventory | Where-Object { $_.Source -eq 'winget' -and $_.Name -eq 'Git' } | Select-Object -First 1
+
+        $regGit.NormalizedKey | Should -Be 'git|2.56.1'
+        $wgGit.NormalizedKey | Should -Be 'git|2.56.1'
+        $regGit.DuplicateOf | Should -BeNullOrEmpty
+        $wgGit.DuplicateOf | Should -Be 'Registry:Git_is1'
+        $result.Coverage.TotalCount | Should -Be 2
+        $result.Coverage.CrossSourceDuplicateCount | Should -Be 1
+        $result.Coverage.UniqueAppCount | Should -Be 1
+    }
 }

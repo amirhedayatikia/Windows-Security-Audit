@@ -1,0 +1,517 @@
+﻿{
+    "germanShared":  [
+                         {
+                             "id":  "00000000-0000-0000-d64f-00004239b2c9",
+                             "releaseDate":  "2026-08-11T07:00:00-07:00",
+                             "releaseNumber":  "2026-Aug",
+                             "product":  "Windows 11 Version 25H2 for x64-based Systems",
+                             "productId":  20438,
+                             "productFamily":  "Windows",
+                             "productFamilyId":  100000010,
+                             "platformId":  0,
+                             "cveNumber":  "CVE-2026-68820",
+                             "severityId":  100000001,
+                             "severity":  "Important",
+                             "impactId":  100000002,
+                             "impact":  "Elevation of Privilege",
+                             "issuingCna":  "Microsoft",
+                             "issuingCnaId":  100000001,
+                             "baseProductVersion":  "10.0.26200.0",
+                             "baseProductName":  "Windows 11 Version 25H2",
+                             "cpe":  "cpe:2.3:o:microsoft:windows_11_25H2:{bv}:*:*:*:*:*:x64:*",
+                             "customerActionRequired":  true,
+                             "customerActionRequiredId":  1,
+                             "cweList":  [
+                                             "CWE-416: Use After Free"
+                                         ],
+                             "cweDetailsListForSearch":  [
+                                                             "cwe: CWE-416: Use After Free",
+                                                             "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                         ],
+                             "architecture":  "x64",
+                             "architectureId":  2,
+                             "initialReleaseDate":  "2026-08-11T07:00:00-07:00",
+                             "baseScore":  "7.0",
+                             "temporalScore":  "6.5",
+                             "vectorString":  "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+                             "productStatus":  "fixed",
+                             "isMariner":  false,
+                             "cweDetailsList":  [
+                                                    {
+                                                        "keys":  [
+                                                                     "cwe",
+                                                                     "cweUrl"
+                                                                 ],
+                                                        "values":  [
+                                                                       "CWE-416: Use After Free",
+                                                                       "https://cwe.mitre.org/data/definitions/416.html"
+                                                                   ]
+                                                    }
+                                                ],
+                             "kbArticles":  [
+                                                {
+                                                    "articleName":  "5121003",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5121003",
+                                                    "downloadName":  "Security Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5121003",
+                                                    "supercedence":  "5101650",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.26200.9168",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                },
+                                                {
+                                                    "articleName":  "5120994",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5120994",
+                                                    "downloadName":  "Security Hotpatch Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5120994",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.26200.9106",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                }
+                                            ]
+                         },
+                         {
+                             "id":  "00000000-0000-0000-6630-00004239b2c9",
+                             "releaseDate":  "2026-08-11T07:00:00-07:00",
+                             "releaseNumber":  "2026-Aug",
+                             "product":  "Windows 11 Version 24H2 for x64-based Systems",
+                             "productId":  12390,
+                             "productFamily":  "Windows",
+                             "productFamilyId":  100000010,
+                             "platformId":  0,
+                             "cveNumber":  "CVE-2026-68820",
+                             "severityId":  100000001,
+                             "severity":  "Important",
+                             "impactId":  100000002,
+                             "impact":  "Elevation of Privilege",
+                             "issuingCna":  "Microsoft",
+                             "issuingCnaId":  100000001,
+                             "baseProductVersion":  "10.0.26100.0",
+                             "baseProductName":  "Windows 11 Version 24H2",
+                             "cpe":  "cpe:2.3:o:microsoft:windows_11_24H2:{bv}:*:*:*:*:*:x64:*",
+                             "customerActionRequired":  true,
+                             "customerActionRequiredId":  1,
+                             "cweList":  [
+                                             "CWE-416: Use After Free"
+                                         ],
+                             "cweDetailsListForSearch":  [
+                                                             "cwe: CWE-416: Use After Free",
+                                                             "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                         ],
+                             "architecture":  "x64",
+                             "architectureId":  2,
+                             "initialReleaseDate":  "2026-08-11T07:00:00-07:00",
+                             "baseScore":  "7.0",
+                             "temporalScore":  "6.5",
+                             "vectorString":  "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+                             "productStatus":  "fixed",
+                             "isMariner":  false,
+                             "cweDetailsList":  [
+                                                    {
+                                                        "keys":  [
+                                                                     "cwe",
+                                                                     "cweUrl"
+                                                                 ],
+                                                        "values":  [
+                                                                       "CWE-416: Use After Free",
+                                                                       "https://cwe.mitre.org/data/definitions/416.html"
+                                                                   ]
+                                                    }
+                                                ],
+                             "kbArticles":  [
+                                                {
+                                                    "articleName":  "5121003",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5121003",
+                                                    "downloadName":  "Security Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5121003",
+                                                    "supercedence":  "5101650",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.26100.9168",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                },
+                                                {
+                                                    "articleName":  "5120994",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5120994",
+                                                    "downloadName":  "Security Hotpatch Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5120994",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.26100.9106",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                }
+                                            ]
+                         }
+                     ],
+    "nickelShared":  [
+                         {
+                             "id":  "00000000-0000-0000-d32f-0000dbb5e679",
+                             "releaseDate":  "2024-02-13T00:00:00-08:00",
+                             "releaseNumber":  "2024-Feb",
+                             "product":  "Windows 11 Version 23H2 for x64-based Systems",
+                             "productId":  12243,
+                             "productFamily":  "Windows",
+                             "productFamilyId":  100000010,
+                             "platformId":  0,
+                             "cveNumber":  "CVE-2024-21338",
+                             "severityId":  100000001,
+                             "severity":  "Important",
+                             "impactId":  100000002,
+                             "impact":  "Elevation of Privilege",
+                             "issuingCna":  "Microsoft",
+                             "issuingCnaId":  100000001,
+                             "baseProductVersion":  "10.0.22631.0",
+                             "baseProductName":  "Windows 11 Version 23H2",
+                             "cpe":  "cpe:2.3:o:microsoft:windows_11_23H2:{bv}:*:*:*:*:*:x64:*",
+                             "customerActionRequired":  true,
+                             "customerActionRequiredId":  1,
+                             "cweList":  [
+                                             "CWE-822: Untrusted Pointer Dereference"
+                                         ],
+                             "cweDetailsListForSearch":  [
+                                                             "cwe: CWE-822: Untrusted Pointer Dereference",
+                                                             "cweUrl: https://cwe.mitre.org/data/definitions/822.html"
+                                                         ],
+                             "architecture":  "x64",
+                             "architectureId":  2,
+                             "initialReleaseDate":  "2024-02-13T00:00:00-08:00",
+                             "baseScore":  "7.8",
+                             "temporalScore":  "7.2",
+                             "vectorString":  "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+                             "isMariner":  false,
+                             "cweDetailsList":  [
+                                                    {
+                                                        "keys":  [
+                                                                     "cwe",
+                                                                     "cweUrl"
+                                                                 ],
+                                                        "values":  [
+                                                                       "CWE-822: Untrusted Pointer Dereference",
+                                                                       "https://cwe.mitre.org/data/definitions/822.html"
+                                                                   ]
+                                                    }
+                                                ],
+                             "kbArticles":  [
+                                                {
+                                                    "articleName":  "5034765",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5034765",
+                                                    "downloadName":  "Security Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5034765",
+                                                    "supercedence":  "5034123",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.22631.3155",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                }
+                                            ]
+                         },
+                         {
+                             "id":  "00000000-0000-0000-362f-0000dbb5e679",
+                             "releaseDate":  "2024-02-13T00:00:00-08:00",
+                             "releaseNumber":  "2024-Feb",
+                             "product":  "Windows 11 Version 22H2 for x64-based Systems",
+                             "productId":  12086,
+                             "productFamily":  "Windows",
+                             "productFamilyId":  100000010,
+                             "platformId":  0,
+                             "cveNumber":  "CVE-2024-21338",
+                             "severityId":  100000001,
+                             "severity":  "Important",
+                             "impactId":  100000002,
+                             "impact":  "Elevation of Privilege",
+                             "issuingCna":  "Microsoft",
+                             "issuingCnaId":  100000001,
+                             "baseProductVersion":  "10.0.22621.0",
+                             "baseProductName":  "Windows 11 version 22H2",
+                             "cpe":  "cpe:2.3:o:microsoft:windows_11_22H2:{bv}:*:*:*:*:*:x64:*",
+                             "customerActionRequired":  true,
+                             "customerActionRequiredId":  1,
+                             "cweList":  [
+                                             "CWE-822: Untrusted Pointer Dereference"
+                                         ],
+                             "cweDetailsListForSearch":  [
+                                                             "cwe: CWE-822: Untrusted Pointer Dereference",
+                                                             "cweUrl: https://cwe.mitre.org/data/definitions/822.html"
+                                                         ],
+                             "architecture":  "x64",
+                             "architectureId":  2,
+                             "initialReleaseDate":  "2024-02-13T00:00:00-08:00",
+                             "baseScore":  "7.8",
+                             "temporalScore":  "7.2",
+                             "vectorString":  "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+                             "isMariner":  false,
+                             "cweDetailsList":  [
+                                                    {
+                                                        "keys":  [
+                                                                     "cwe",
+                                                                     "cweUrl"
+                                                                 ],
+                                                        "values":  [
+                                                                       "CWE-822: Untrusted Pointer Dereference",
+                                                                       "https://cwe.mitre.org/data/definitions/822.html"
+                                                                   ]
+                                                    }
+                                                ],
+                             "kbArticles":  [
+                                                {
+                                                    "articleName":  "5034765",
+                                                    "articleUrl":  "https://support.microsoft.com/help/5034765",
+                                                    "downloadName":  "Security Update",
+                                                    "downloadUrl":  "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5034765",
+                                                    "supercedence":  "5034123",
+                                                    "rebootRequired":  "Yes",
+                                                    "ordinal":  0,
+                                                    "fixedBuildNumber":  "10.0.22621.3155",
+                                                    "affectedBinaries":  [
+
+                                                                         ]
+                                                }
+                                            ]
+                         }
+                     ],
+    "knownNotAffectedSample":  [
+                                   {
+                                       "id":  "00000000-563e-0000-035c-0000ecaa04a6",
+                                       "releaseDate":  "2026-11-13T01:09:27-08:00",
+                                       "releaseNumber":  "2026-Nov",
+                                       "product":  "azl4 rubygem-nokogiri 1.19.7-1.azl4",
+                                       "productId":  23555,
+                                       "productFamily":  "Open Source Software",
+                                       "productFamilyId":  100000003,
+                                       "platform":  "Azure Linux 4.0",
+                                       "platformId":  22078,
+                                       "cveNumber":  "CVE-2026-125350",
+                                       "severityId":  100000001,
+                                       "severity":  "Important",
+                                       "impactId":  0,
+                                       "issuingCna":  "Chrome",
+                                       "issuingCnaId":  100000002,
+                                       "baseProductVersion":  "1.19.7-1.azl4",
+                                       "baseProductName":  "azl4 rubygem-nokogiri 1.19.7-1.azl4",
+                                       "cpe":  "cpe:2.3:a:microsoft:azl4_rubygem-nokogiri_1.19.7-1.azl4:*:*:*:*:*:*:*:*",
+                                       "customerActionRequired":  true,
+                                       "customerActionRequiredId":  1,
+                                       "cweList":  [
+                                                       "CWE-416: Use After Free"
+                                                   ],
+                                       "cweDetailsListForSearch":  [
+                                                                       "cwe: CWE-416: Use After Free",
+                                                                       "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                                   ],
+                                       "architectureId":  0,
+                                       "initialReleaseDate":  "2026-11-13T01:09:27-08:00",
+                                       "baseScore":  "8.8",
+                                       "temporalScore":  "8.8",
+                                       "vectorString":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                                       "statusFlag":  "vulnerable_code_not_present",
+                                       "productStatus":  "known_not_affected",
+                                       "isMariner":  true,
+                                       "cweDetailsList":  [
+                                                              {
+                                                                  "keys":  [
+                                                                               "cwe",
+                                                                               "cweUrl"
+                                                                           ],
+                                                                  "values":  [
+                                                                                 "CWE-416: Use After Free",
+                                                                                 "https://cwe.mitre.org/data/definitions/416.html"
+                                                                             ]
+                                                              }
+                                                          ],
+                                       "kbArticles":  [
+                                                          {
+                                                              "articleName":  "Release Notes",
+                                                              "articleUrl":  "https://learn.microsoft.com/en-us/azure/azure-linux/tutorial-azure-linux-upgrade",
+                                                              "downloadName":  "Security Update",
+                                                              "ordinal":  0,
+                                                              "affectedBinaries":  [
+
+                                                                                   ]
+                                                          }
+                                                      ]
+                                   },
+                                   {
+                                       "id":  "00000000-42bc-0000-0c54-000020efc3e4",
+                                       "releaseDate":  "2026-07-01T01:06:13-07:00",
+                                       "releaseNumber":  "2026-Jul",
+                                       "product":  "azl3 mariadb 10.11.18-1",
+                                       "productId":  21516,
+                                       "productFamily":  "Open Source Software",
+                                       "productFamilyId":  100000003,
+                                       "platform":  "Azure Linux 3.0",
+                                       "platformId":  17084,
+                                       "cveNumber":  "CVE-2026-11310",
+                                       "severityId":  100000001,
+                                       "severity":  "Important",
+                                       "impactId":  0,
+                                       "issuingCna":  "wolfSSL",
+                                       "issuingCnaId":  100000002,
+                                       "baseProductVersion":  "10.11.18-1",
+                                       "baseProductName":  "azl3 mariadb 10.11.18-1",
+                                       "cpe":  "cpe:2.3:a:microsoft:azl3_mariadb_10.11.18-1:*:*:*:*:*:*:*:*",
+                                       "customerActionRequired":  true,
+                                       "customerActionRequiredId":  1,
+                                       "cweList":  [
+                                                       "CWE-295: Improper Certificate Validation"
+                                                   ],
+                                       "cweDetailsListForSearch":  [
+                                                                       "cwe: CWE-295: Improper Certificate Validation",
+                                                                       "cweUrl: https://cwe.mitre.org/data/definitions/295.html"
+                                                                   ],
+                                       "architectureId":  0,
+                                       "initialReleaseDate":  "2026-07-01T01:06:13-07:00",
+                                       "baseScore":  "7.5",
+                                       "temporalScore":  "7.5",
+                                       "vectorString":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+                                       "statusFlag":  "component_not_present",
+                                       "productStatus":  "known_not_affected",
+                                       "isMariner":  true,
+                                       "cweDetailsList":  [
+                                                              {
+                                                                  "keys":  [
+                                                                               "cwe",
+                                                                               "cweUrl"
+                                                                           ],
+                                                                  "values":  [
+                                                                                 "CWE-295: Improper Certificate Validation",
+                                                                                 "https://cwe.mitre.org/data/definitions/295.html"
+                                                                             ]
+                                                              }
+                                                          ],
+                                       "kbArticles":  [
+
+                                                      ]
+                                   }
+                               ],
+    "knownAffectedSample":  [
+                                {
+                                    "id":  "00000000-42bc-0000-f650-0000ecaa04a6",
+                                    "releaseDate":  "2026-11-13T01:09:27-08:00",
+                                    "releaseNumber":  "2026-Nov",
+                                    "product":  "azl3 libxslt 1.1.43-3",
+                                    "productId":  20726,
+                                    "productFamily":  "Open Source Software",
+                                    "productFamilyId":  100000003,
+                                    "platform":  "Azure Linux 3.0",
+                                    "platformId":  17084,
+                                    "cveNumber":  "CVE-2026-125350",
+                                    "severityId":  100000001,
+                                    "severity":  "Important",
+                                    "impactId":  0,
+                                    "issuingCna":  "Chrome",
+                                    "issuingCnaId":  100000002,
+                                    "baseProductVersion":  "1.1.43-3",
+                                    "baseProductName":  "azl3 libxslt 1.1.43-3",
+                                    "cpe":  "cpe:2.3:a:microsoft:azl3_libxslt_1.1.43-3:*:*:*:*:*:*:*:*",
+                                    "customerActionRequired":  true,
+                                    "customerActionRequiredId":  1,
+                                    "cweList":  [
+                                                    "CWE-416: Use After Free"
+                                                ],
+                                    "cweDetailsListForSearch":  [
+                                                                    "cwe: CWE-416: Use After Free",
+                                                                    "cweUrl: https://cwe.mitre.org/data/definitions/416.html"
+                                                                ],
+                                    "architectureId":  0,
+                                    "initialReleaseDate":  "2026-11-13T01:09:27-08:00",
+                                    "baseScore":  "8.8",
+                                    "temporalScore":  "8.8",
+                                    "vectorString":  "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H/E:H",
+                                    "productStatus":  "known_affected",
+                                    "isMariner":  true,
+                                    "cweDetailsList":  [
+                                                           {
+                                                               "keys":  [
+                                                                            "cwe",
+                                                                            "cweUrl"
+                                                                        ],
+                                                               "values":  [
+                                                                              "CWE-416: Use After Free",
+                                                                              "https://cwe.mitre.org/data/definitions/416.html"
+                                                                          ]
+                                                           }
+                                                       ],
+                                    "kbArticles":  [
+                                                       {
+                                                           "articleName":  "Release Notes",
+                                                           "articleUrl":  "https://learn.microsoft.com/en-us/azure/azure-linux/tutorial-azure-linux-upgrade",
+                                                           "downloadName":  "Security Update",
+                                                           "ordinal":  0,
+                                                           "affectedBinaries":  [
+
+                                                                                ]
+                                                       }
+                                                   ]
+                                },
+                                {
+                                    "id":  "00000000-0000-0000-3b58-000072fcbf80",
+                                    "releaseDate":  "2026-11-10T08:00:00-08:00",
+                                    "releaseNumber":  "2026-Nov",
+                                    "product":  "Microsoft.dotnet-scaffold-aspnet version 9.0.0-preview.9.24509.5",
+                                    "productId":  22587,
+                                    "productFamily":  "Developer Tools",
+                                    "productFamilyId":  100000002,
+                                    "platformId":  0,
+                                    "cveNumber":  "CVE-2026-118741",
+                                    "severityId":  100000001,
+                                    "severity":  "Important",
+                                    "impactId":  100000002,
+                                    "impact":  "Elevation of Privilege",
+                                    "issuingCna":  "Microsoft",
+                                    "issuingCnaId":  100000001,
+                                    "baseProductVersion":  "9.0.0-preview.9.24509.5",
+                                    "baseProductName":  "Microsoft.dotnet-scaffold-aspnet version 9.0.0-preview.9.24509.5",
+                                    "cpe":  "cpe:2.3:a:microsoft:microsoft.dotnet-scaffold-aspnet_version_9.0.0-preview.9.24509.5:*:*:*:*:*:*:*:*",
+                                    "customerActionRequired":  true,
+                                    "customerActionRequiredId":  1,
+                                    "cweList":  [
+                                                    "CWE-640: Weak Password Recovery Mechanism for Forgotten Password"
+                                                ],
+                                    "cweDetailsListForSearch":  [
+                                                                    "cwe: CWE-640: Weak Password Recovery Mechanism for Forgotten Password",
+                                                                    "cweUrl: https://cwe.mitre.org/data/definitions/640.html"
+                                                                ],
+                                    "architectureId":  0,
+                                    "initialReleaseDate":  "2026-11-10T08:00:00-08:00",
+                                    "productStatus":  "known_affected",
+                                    "isMariner":  false,
+                                    "cweDetailsList":  [
+                                                           {
+                                                               "keys":  [
+                                                                            "cwe",
+                                                                            "cweUrl"
+                                                                        ],
+                                                               "values":  [
+                                                                              "CWE-640: Weak Password Recovery Mechanism for Forgotten Password",
+                                                                              "https://cwe.mitre.org/data/definitions/640.html"
+                                                                          ]
+                                                           }
+                                                       ],
+                                    "kbArticles":  [
+                                                       {
+                                                           "articleName":  "Release Notes",
+                                                           "articleUrl":  "https://github.com/dotnet/Scaffolding/security/advisories/GHSA-jxmf-523q-f7r7",
+                                                           "downloadName":  "Security Update",
+                                                           "downloadUrl":  "https://github.com/dotnet/Scaffolding/security/advisories/GHSA-jxmf-523q-f7r7",
+                                                           "ordinal":  0,
+                                                           "fixedBuildNumber":  "20.3.0",
+                                                           "affectedBinaries":  [
+
+                                                                                ]
+                                                       }
+                                                   ]
+                                }
+                            ]
+}

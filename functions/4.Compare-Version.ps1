@@ -21,8 +21,8 @@ function Compare-Version {
     $normalize = {
         param([string]$v)
         $v = $v -replace '^v', ''
-        # Split by common separators and convert to integers
-        $parts = $v -split '[^0-9]+' | Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ }
+        # Split by common separators and convert to 64-bit integers (handles large build timestamps)
+        $parts = $v -split '[^0-9]+' | Where-Object { $_ -ne '' } | ForEach-Object { [int64]$_ }
         return $parts
     }
 

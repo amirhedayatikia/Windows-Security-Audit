@@ -1,3 +1,38 @@
+function Get-AuditModuleVersion {
+    <#
+    .SYNOPSIS
+        Reads ModuleVersion once from win11-cve-audit.psd1 and caches it (R6-06).
+    #>
+    [CmdletBinding()]
+    param()
+
+    if ($script:AuditModuleVersion) {
+        return $script:AuditModuleVersion
+    }
+
+    $manifestPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'win11-cve-audit.psd1'
+    if (Test-Path $manifestPath) {
+        try {
+            $manifest = Import-PowerShellDataFile -Path $manifestPath -ErrorAction Stop
+            if ($manifest -and $manifest.ModuleVersion) {
+                $script:AuditModuleVersion = [string]$manifest.ModuleVersion
+                return $script:AuditModuleVersion
+            }
+        } catch {
+            Write-Verbose "Import-PowerShellDataFile failed for manifest: $($_.Exception.Message)"
+        }
+    }
+
+    $loaded = Get-Module -Name 'win11-cve-audit' | Select-Object -First 1
+    if ($loaded -and $loaded.Version) {
+        $script:AuditModuleVersion = $loaded.Version.ToString()
+        return $script:AuditModuleVersion
+    }
+
+    $script:AuditModuleVersion = '0.0.0'
+    return $script:AuditModuleVersion
+}
+
 function Invoke-AuditRestMethod {
     <#
     .SYNOPSIS
@@ -34,13 +69,14 @@ function Invoke-AuditRestMethod {
     [Net.ServicePointManager]::SecurityProtocol =
         [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+    $userAgent = "win11-cve-audit/$(Get-AuditModuleVersion)"
     $oldProxy = [System.Net.WebRequest]::DefaultWebProxy
 
     # Attempt 1: direct (no proxy)
     [System.Net.WebRequest]::DefaultWebProxy = $null
     $directError = $null
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.2.0" -Headers $Headers
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent $userAgent -Headers $Headers
     } catch {
         $directError = $_
         # 404 means the resource does not exist; no point retrying via proxy
@@ -55,7 +91,7 @@ function Invoke-AuditRestMethod {
 
     # Attempt 2: system default proxy
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.2.0" -Headers $Headers
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent $userAgent -Headers $Headers
     } catch {
         # Surface the direct error - it is usually the more meaningful one
         if ($directError) { throw $directError }

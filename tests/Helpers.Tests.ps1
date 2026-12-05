@@ -109,4 +109,55 @@ Describe 'Helper Functions Unit Tests (Compare-Version, Lifecycle, AppCve, RestM
         Mock Invoke-RestMethod { throw 'DNS failure' }
         { Invoke-AuditRestMethod -Uri 'https://example.invalid/fail.json' -WarningAction SilentlyContinue } | Should -Throw '*DNS failure*'
     }
+
+    It 'HELP-05 (R6-08): Get-AppCveStatus handles N/A version, CPE escaping, +build stripping, 429/malformed JSON, and 64-bit versions' {
+        # N/A and Unknown versions -> NOT ASSESSED without calling NVD
+        $naRes = Get-AppCveStatus -Name 'SomeApp' -Version 'N/A' -Vendor 'example' -Product 'app'
+        $naRes.Status | Should -Be 'NOT ASSESSED'
+
+        # CPE 2.3 escaping (parens, colons) and +build metadata stripping
+        $script:capturedNvdUri = $null
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $TimeoutSec)
+            $script:capturedNvdUri = $Uri
+            return [PSCustomObject]@{ totalResults = 0; vulnerabilities = @() }
+        }
+        $escRes = Get-AppCveStatus -Name 'Foo' -Version '1.2.3+build.45' -Vendor 'my:vendor' -Product 'app(x64)'
+        $escRes.CPE | Should -Be 'cpe:2.3:a:my\:vendor:app\(x64\):1.2.3:*:*:*:*:*:*:*'
+
+        # HTTP 429 rate limit -> ERROR
+        Mock Invoke-AuditRestMethod { throw 'The remote server returned an error: (429) Too Many Requests.' }
+        $rateRes = Get-AppCveStatus -Name 'Foo' -Version '1.2.3' -Vendor 'example' -Product 'foo'
+        $rateRes.Status | Should -Be 'ERROR'
+        $rateRes.Summary | Should -Match 'rate limited'
+
+        # Malformed NVD JSON (missing totalResults) -> ERROR
+        Mock Invoke-AuditRestMethod { return [PSCustomObject]@{ unexpected = 'payload' } }
+        $malRes = Get-AppCveStatus -Name 'Foo' -Version '1.2.3' -Vendor 'example' -Product 'foo'
+        $malRes.Status | Should -Be 'ERROR'
+        $malRes.Reason | Should -Match 'Malformed NVD API response'
+
+        # 64-bit large version components in Compare-Version (e.g. 0.83.2.44794599879)
+        (Compare-Version -Version1 '0.83.2.44794599879' -Version2 '0.83.2.44794599800') | Should -Be 1
+        (Compare-Version -Version1 '0.83.2.44794599879' -Version2 '0.83.2.44794599879') | Should -Be 0
+    }
+
+    It 'HELP-06 (R6-06): Get-AuditModuleVersion reads ModuleVersion dynamically from win11-cve-audit.psd1' {
+        $manifestPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'win11-cve-audit.psd1'
+        $expectedVersion = (Import-PowerShellDataFile -Path $manifestPath).ModuleVersion
+
+        $script:AuditModuleVersion = $null
+        $actualVersion = Get-AuditModuleVersion
+        $actualVersion | Should -Be $expectedVersion
+
+        # Verify Invoke-AuditRestMethod passes the manifest version in User-Agent
+        $script:capturedUA = $null
+        Mock Invoke-RestMethod {
+            param($Uri, $TimeoutSec, $UserAgent, $Headers)
+            $script:capturedUA = $UserAgent
+            return [PSCustomObject]@{ ok = $true }
+        }
+        $null = Invoke-AuditRestMethod -Uri 'https://example.invalid/ua.json'
+        $script:capturedUA | Should -Be "win11-cve-audit/$expectedVersion"
+    }
 }
