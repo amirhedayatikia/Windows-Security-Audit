@@ -829,4 +829,85 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Confidence | Should -Be 'High'
         $res[0].FixedBuild | Should -Be '10.0.26300.9711'
     }
+
+    It 'KEV-18 (R4-01): Real MSRC SUG productStatus="Known Not Affected" (no isAffected) returns NOT AFFECTED' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99001"
+                    vulnerabilityName          = "Real productStatus Not Affected Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-13"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 24H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26100.0"
+                    productStatus      = "Known Not Affected"
+                    baseScore          = "0"
+                    severity           = "None"
+                    kbArticles         = @()
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26100 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26100 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'NOT AFFECTED'
+        $res[0].Confidence | Should -Be 'High'
+    }
+
+    It 'KEV-19 (R4-01): Real MSRC SUG productStatus="Known Affected" with no FixedBuild returns VULNERABLE (Medium)' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99002"
+                    vulnerabilityName          = "Zero-Day Known Affected Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-13"
+                    knownRansomwareCampaignUse = "Known"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 24H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26100.0"
+                    productStatus      = "Known Affected"
+                    baseScore          = "8.8"
+                    severity           = "Critical"
+                    kbArticles         = @()
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26100 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 9800; FullBuild = "10.0.26100.9800" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26100 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'VULNERABLE'
+        $res[0].Confidence | Should -Be 'Medium'
+        $res[0].ConfidenceReason | Should -Match 'Known Affected'
+    }
 }

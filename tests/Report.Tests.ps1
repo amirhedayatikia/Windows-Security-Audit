@@ -393,4 +393,87 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep08.md')
         $md | Should -Match '\| Security Intelligence Update \| KB2267602 \| Definition Updates \| Unknown \| 10\.5 MB \|'
     }
+
+    It 'REP-09: Get-AuditData marks AuditComplete=false for each individual failing collector' {
+        # 1. Missing BuildInfo
+        Mock Get-WindowsBuildInfo { return $null }
+        $d1 = Get-AuditData
+        $d1.AuditComplete | Should -Be $false
+        ($d1.CollectionFailures -join '; ') | Should -Match 'Build info unavailable'
+
+        # 2. Empty Security Features
+        Mock Get-WindowsBuildInfo {
+            return [PSCustomObject]@{
+                OSCaption = 'Windows 11 Pro'; BuildNumber = '26100'; UBR = 33828
+                FullBuild = '10.0.26100.33828'; FullVersion = '10.0.26100.33828'
+                Architecture = 'x64'; Edition = 'Windows 11 Pro'; Channel = 'Release'
+                InstallDate = (Get-Date).AddDays(-10); LastBoot = (Get-Date).AddHours(-1)
+            }
+        }
+        Mock Test-SecurityFeature { return @() }
+        $d2 = Get-AuditData
+        $d2.AuditComplete | Should -Be $false
+        ($d2.CollectionFailures -join '; ') | Should -Match 'Security features unavailable'
+
+        # 3. Unavailable Application Inventory
+        Mock Test-SecurityFeature {
+            return @([PSCustomObject]@{
+                CheckId = 'SEC-WD-001'; Name = 'Windows Defender'; Status = 'PASS'; Severity = 'Informational'
+                Summary = 'OK'; Reason = 'OK'; Evidence = @('OK'); Source = 'Test'; Timestamp = (Get-Date).ToString('o')
+                Confidence = 'High'; Items = @(); Error = $null
+            })
+        }
+        Mock Get-LocalSoftwareInventory { return $null }
+        $d3 = Get-AuditData
+        $d3.AuditComplete | Should -Be $false
+        ($d3.CollectionFailures -join '; ') | Should -Match 'Application inventory unavailable'
+
+        # 4. Windows Update ERROR
+        Mock Get-LocalSoftwareInventory {
+            return [PSCustomObject]@{
+                Inventory = @([PSCustomObject]@{ Name = 'App1'; Version = '1.0'; Publisher = 'Pub'; Source = 'Registry'; Scope = 'Machine'; Architecture = 'x64'; Id = 'App1'; InstallLocation = ''; InstallDate = '' })
+                Coverage  = [PSCustomObject]@{ TotalCount = 1; RegistryCount = 1; WingetCount = 0; MSIXCount = 0; SuccessfulSources = @('Registry'); AttemptedSources = @('Registry'); FailedSources = @() }
+            }
+        }
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{ Status = 'ERROR'; Items = @(); Error = 'WUA COM failed'; PendingReboot = $false }
+        }
+        $d4 = Get-AuditData
+        $d4.AuditComplete | Should -Be $false
+        ($d4.CollectionFailures -join '; ') | Should -Match 'Windows Update check failed'
+
+        # 5. WinGet ExecutionFailed
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{ Status = 'NOT AFFECTED'; Items = @(); Error = $null; PendingReboot = $false }
+        }
+        Mock Get-WingetUpdate {
+            return [PSCustomObject]@{ Status = 'ExecutionFailed'; Items = @(); Reason = 'winget timed out'; Error = 'timeout' }
+        }
+        $d5 = Get-AuditData
+        $d5.AuditComplete | Should -Be $false
+        ($d5.CollectionFailures -join '; ') | Should -Match 'Winget update check failed'
+    }
+
+    It 'REP-10: Entry script win11-cve-audit.ps1 exposes expected CLI parameters and default-off ExitOnCriticalFindings' {
+        $scriptPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'win11-cve-audit.ps1'
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
+        $errors.Count | Should -Be 0
+
+        $params = @{}
+        foreach ($p in $ast.ParamBlock.Parameters) {
+            $params[$p.Name.VariablePath.UserPath] = $p
+        }
+
+        $params.ContainsKey('OutputPath') | Should -Be $true
+        $params.ContainsKey('Format') | Should -Be $true
+        $params.ContainsKey('LookbackMonths') | Should -Be $true
+        $params.ContainsKey('RunTests') | Should -Be $true
+        $params.ContainsKey('NonInteractive') | Should -Be $true
+        $params.ContainsKey('ExitOnCriticalFindings') | Should -Be $true
+        $params['ExitOnCriticalFindings'].StaticType.Name | Should -Be 'SwitchParameter'
+        $params['ExitOnCriticalFindings'].DefaultValue | Should -BeNullOrEmpty
+        $params['LookbackMonths'].DefaultValue.Value | Should -Be 12
+    }
 }
