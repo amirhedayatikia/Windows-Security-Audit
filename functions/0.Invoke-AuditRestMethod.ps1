@@ -40,7 +40,7 @@ function Invoke-AuditRestMethod {
     [System.Net.WebRequest]::DefaultWebProxy = $null
     $directError = $null
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0" -Headers $Headers
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.2.0" -Headers $Headers
     } catch {
         $directError = $_
         # 404 means the resource does not exist; no point retrying via proxy
@@ -55,7 +55,7 @@ function Invoke-AuditRestMethod {
 
     # Attempt 2: system default proxy
     try {
-        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.0" -Headers $Headers
+        return Invoke-RestMethod -Uri $Uri -TimeoutSec $TimeoutSec -UserAgent "win11-cve-audit/1.2.0" -Headers $Headers
     } catch {
         # Surface the direct error - it is usually the more meaningful one
         if ($directError) { throw $directError }

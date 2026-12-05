@@ -184,6 +184,11 @@ function Get-PendingWindowsUpdate {
             $severity = 'Medium'
             $summary = "$($updates.Count) applicable Windows Update(s) pending installation"
             $reason = "IUpdateSearcher found $($updates.Count) update(s) matching criteria: $criteria"
+        } elseif ($pendingReboot) {
+            $status = 'AFFECTED'
+            $severity = 'Medium'
+            $summary = 'Pending reboot required to complete Windows Update installation'
+            $reason = if ($pendingRebootReason) { $pendingRebootReason } else { 'Registry indicates a pending reboot is required to complete updates' }
         } else {
             $status = 'NOT AFFECTED'
             $severity = 'Informational'
@@ -218,7 +223,7 @@ function Get-PendingWindowsUpdate {
         }
     } catch {
         $errMsg = $_.Exception.Message
-        $status = if ($errMsg -match "access denied|privilege|unauthorized|elevated") { 'ERROR' } else { 'ERROR' }
+        $status = if ($errMsg -match "access denied|privilege|unauthorized|elevated") { 'REQUIRES ELEVATION' } else { 'ERROR' }
         return [PSCustomObject]@{
             CheckId    = $checkId
             Name       = "Pending Windows Updates"

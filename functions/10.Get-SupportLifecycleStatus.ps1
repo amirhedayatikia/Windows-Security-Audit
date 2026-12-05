@@ -74,17 +74,25 @@ function Get-SupportLifecycleStatus {
             }
         }
 
-        $eolDate = if ($selected.eol) { [datetime]$selected.eol } else { $null }
-        $today       = Get-Date
-
+        $today = Get-Date
         $isSupported = $false
-        if ($eolDate -and $today -lt $eolDate) { $isSupported = $true }
+        $eolDisplay = 'N/A'
+
+        if ($selected.eol -is [bool]) {
+            # endoflife.date returns eol = false when a release is still actively supported with no scheduled EOL date
+            $isSupported = (-not $selected.eol)
+            $eolDisplay = if ($selected.eol) { 'Ended' } else { 'Active (no scheduled EOL)' }
+        } elseif ($selected.eol) {
+            $eolDate = [datetime]$selected.eol
+            $eolDisplay = [string]$selected.eol
+            if ($today -lt $eolDate) { $isSupported = $true }
+        }
 
         $status = if ($isSupported) { "PASS" } else { "FAIL" }
         $summary = if ($isSupported) {
-            "Windows $($selected.cycle) is supported (EOL: $($selected.eol))"
+            "Windows $($selected.cycle) is supported (EOL: $eolDisplay)"
         } else {
-            "Windows $($selected.cycle) is past end of life (EOL: $($selected.eol))"
+            "Windows $($selected.cycle) is past end of life (EOL: $eolDisplay)"
         }
 
         $items = @([PSCustomObject]@{

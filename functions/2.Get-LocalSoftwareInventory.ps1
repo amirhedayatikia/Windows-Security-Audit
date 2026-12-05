@@ -95,7 +95,7 @@ function Get-LocalSoftwareInventory {
         - Machine-wide registry (HKLM 64-bit and 32-bit)
         - Current-user registry (HKCU)
         - WinGet repository packages
-        - MSIX/AppX packages (all users)
+        - MSIX/AppX packages (current user)
         Returns structured objects with preserved package identity, version, publisher, scope, and source.
         Deduplicates by (Id, Scope, Architecture) rather than display name.
 
@@ -106,6 +106,7 @@ function Get-LocalSoftwareInventory {
     param()
 
     $results = @()
+    $failedSources = @()
 
     # --- 1. Registry inventory (HKLM 64-bit, HKLM 32-bit, HKCU) ---
     $registryPaths = @(
@@ -114,6 +115,7 @@ function Get-LocalSoftwareInventory {
         @{ Path = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"; Scope = "User"; Architecture = "x64" }
     )
 
+    $registryFailed = $false
     foreach ($rp in $registryPaths) {
         try {
             $items = Get-LocalSoftwareInventoryRegistry -Paths @($rp.Path)
@@ -132,16 +134,20 @@ function Get-LocalSoftwareInventory {
                 }
             }
         } catch {
+            $registryFailed = $true
             Write-Verbose "Registry inventory failed for $($rp.Path): $($_.Exception.Message)"
         }
     }
+    if ($registryFailed) { $failedSources += 'Registry' }
 
     # --- 2. WinGet repository inventory (scope-specific) ---
     $wingetScopes = @('user', 'machine')
+    $wingetFailed = $false
     foreach ($scope in $wingetScopes) {
         try {
             $wingetOutput = Get-LocalSoftwareInventoryWinget -Scope $scope
         } catch {
+            $wingetFailed = $true
             Write-Verbose "WinGet inventory failed for scope '$scope': $($_.Exception.Message)"
             $wingetOutput = $null
         }
@@ -198,10 +204,13 @@ function Get-LocalSoftwareInventory {
         }
     }
 
+    if ($wingetFailed) { $failedSources += 'winget' }
+
     # --- 3. MSIX/AppX inventory (current user; -AllUsers requires admin) ---
     try {
         $appxPackages = Get-LocalSoftwareInventoryAppx
     } catch {
+        $failedSources += 'MSIX/AppX'
         Write-Verbose "MSIX/AppX inventory failed: $($_.Exception.Message)"
         $appxPackages = @()
     }
@@ -244,12 +253,13 @@ function Get-LocalSoftwareInventory {
         }
     }
     $coverage = @{
-        TotalCount       = $deduped.Count
-        AttemptedSources = $attemptedSources
+        TotalCount        = $deduped.Count
+        AttemptedSources  = $attemptedSources
         SuccessfulSources = $successfulSources
-        RegistryCount    = @($deduped | Where-Object Source -eq 'Registry').Count
-        WingetCount      = @($deduped | Where-Object Source -eq 'winget').Count
-        MSIXCount        = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
+        FailedSources     = $failedSources
+        RegistryCount     = @($deduped | Where-Object Source -eq 'Registry').Count
+        WingetCount       = @($deduped | Where-Object Source -eq 'winget').Count
+        MSIXCount         = @($deduped | Where-Object Source -eq 'MSIX/AppX').Count
     }
 
     return [PSCustomObject]@{

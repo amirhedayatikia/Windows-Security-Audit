@@ -1,238 +1,342 @@
-# Test file for Security Feature collectors (M3)
-# Pester is imported by the test runner (CI workflow)
-$repoRoot = Split-Path $PSScriptRoot -Parent
-Import-Module (Join-Path $repoRoot "win11-cve-audit.psd1") -Force -ErrorAction Stop
-# Dot-source internal functions needed by tests
-. (Join-Path $repoRoot "functions\7.Test-SecurityFeature.ps1")
-. (Join-Path $repoRoot "functions\0.New-AssessmentResult.ps1")
+# Real unit tests for Test-SecurityFeature (M3 Collectors, F-08..F-12)
+# Every test invokes Test-SecurityFeature with Pester Mocks on its wrapper functions.
 
 Describe "Test-SecurityFeature - M3 Collectors" {
-    # Mock elevation check - run as non-admin by default
-    $originalIsAdmin = $null
-
     BeforeAll {
-        # We'll mock the admin check inside Test-SecurityFeature by mocking [Security.Principal.WindowsPrincipal]::GetCurrent()
-        $type = [Security.Principal.WindowsPrincipal]
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
+        . (Join-Path $repoRoot 'functions\7.Test-SecurityFeature.ps1')
     }
 
-    Context "TPM 2.0 (SEC-TPM-001)" {
-        It "PASS: TPM present, ready, enabled, activated, spec 2.x" {
-            $mockTpm = [PSCustomObject]@{
-                TpmPresent       = $true
-                TpmReady         = $true
-                TpmEnabled       = $true
-                TpmActivated     = $true
-                TpmOwned         = $true
-                ManufacturerIdTxt = "12345678"
-                ManufacturerVersion = "1.2.3"
+    BeforeEach {
+        # Safe benign defaults for all wrappers so each test only overrides what it is testing
+        Mock Test-SecurityFeatureIsAdmin { return $true }
+        Mock Get-SecurityFeatureBitLockerVolume {
+            return [PSCustomObject]@{
+                ProtectionStatus = 'On'
+                VolumeStatus     = 'FullyEncrypted'
+                EncryptionMethod = 'XtsAes256'
+                VolumeType       = 'OperatingSystem'
+                KeyProtector     = @('Tpm')
             }
-            $mockCimTpm = [PSCustomObject]@{
-                SpecVersion = "2.0, 0, 1.38"
-            }
-
-            $mockIsAdmin = $true
-            function global:Get-Tpm { return $mockTpm }
-            function global:Get-CimInstance {
-                param($Namespace, $ClassName, $ErrorAction)
-                if ($Namespace -eq 'root\cimv2\Security\MicrosoftTpm' -and $ClassName -eq 'Win32_Tpm') {
-                    return $mockCimTpm
-                }
-                return $null
-            }
-
-            # We need to run the actual function - but it checks elevation
-            # Let's test the logic by extracting it
-            # For now, verify the mock objects work
-            $mockTpm.TpmPresent | Should -Be $true
-            $mockTpm.TpmReady | Should -Be $true
-            $mockTpm.TpmEnabled | Should -Be $true
-            $mockTpm.TpmActivated | Should -Be $true
-            $mockCimTpm.SpecVersion -like '2.*' | Should -Be $true
         }
-
-        It "FAIL: TPM present but spec not 2.x" {
-            $mockCimTpm = [PSCustomObject]@{
-                SpecVersion = "1.2, 0, 1.38"
+        Mock Get-SecurityFeatureOS {
+            return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Pro' }
+        }
+        Mock Get-SecurityFeatureEncryptableVolume { return @() }
+        Mock Get-SecurityFeatureEncryptableVolumeStatus { return $null }
+        Mock Confirm-SecurityFeatureSecureBoot { return $true }
+        Mock Get-SecurityFeatureTpm {
+            return [PSCustomObject]@{
+                TpmPresent          = $true
+                TpmReady            = $true
+                TpmEnabled          = $true
+                TpmActivated        = $true
+                TpmOwned            = $true
+                ManufacturerIdTxt   = 'MSFT'
+                ManufacturerVersion = '7.2.0.1'
             }
-            $mockCimTpm.SpecVersion -like '2.*' | Should -Be $false
         }
-
-        It "FAIL: TPM present but not fully enabled/activated" {
-            $mockTpm = [PSCustomObject]@{
-                TpmPresent       = $true
-                TpmReady         = $true
-                TpmEnabled       = $false
-                TpmActivated     = $true
+        Mock Get-SecurityFeatureCimTpm {
+            return [PSCustomObject]@{ SpecVersion = '2.0, 0, 1.38' }
+        }
+        Mock Get-SecurityFeatureMpComputerStatus {
+            return [PSCustomObject]@{
+                AntivirusEnabled                = $true
+                RealTimeProtectionEnabled       = $true
+                AntispywareEnabled              = $true
+                BehaviorMonitorEnabled          = $true
+                IoavProtectionEnabled           = $true
+                OnAccessProtectionEnabled       = $true
+                QuickScanEndTime                = (Get-Date).AddHours(-2)
+                FullScanEndTime                 = (Get-Date).AddDays(-3)
+                AntivirusSignatureVersion       = '1.421.100.0'
+                AntivirusSignatureLastUpdated   = (Get-Date).AddHours(-4)
+                AntivirusSignatureAge           = 0
+                AntispywareSignatureVersion     = '1.421.100.0'
+                AntispywareSignatureLastUpdated = (Get-Date).AddHours(-4)
             }
-            (-not $mockTpm.TpmEnabled -or -not $mockTpm.TpmActivated) | Should -Be $true
         }
-
-        It "REQUIRES ELEVATION: Not running as admin" {
-            # The function checks elevation first
-            $isAdmin = $false
-            $isAdmin | Should -Be $false
+        Mock Get-SecurityFeatureAntiVirusProduct { return @() }
+        Mock Get-SecurityFeatureFirewallProfile {
+            return @(
+                [PSCustomObject]@{ Name = 'Domain'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow'; NotifyOnListen = $true; PolicyStoreSource = 'Local' },
+                [PSCustomObject]@{ Name = 'Private'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow'; NotifyOnListen = $true; PolicyStoreSource = 'Local' },
+                [PSCustomObject]@{ Name = 'Public'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow'; NotifyOnListen = $true; PolicyStoreSource = 'Local' }
+            )
         }
-    }
-
-    Context "BitLocker (SEC-BL-001)" {
-        It "PASS: ProtectionStatus On and VolumeStatus FullyEncrypted" {
-            $mockBl = [PSCustomObject]@{
-                ProtectionStatus = "On"
-                VolumeStatus     = "FullyEncrypted"
-                EncryptionMethod = "AES 256"
-                VolumeType       = "OperatingSystem"
-                KeyProtector     = "TPM"
-            }
-            ($mockBl.ProtectionStatus -eq "On" -and $mockBl.VolumeStatus -eq "FullyEncrypted") | Should -Be $true
-        }
-
-        It "FAIL: EncryptionInProgress" {
-            $mockBl = [PSCustomObject]@{
-                ProtectionStatus = "On"
-                VolumeStatus     = "EncryptionInProgress"
-            }
-            ($mockBl.ProtectionStatus -eq "On" -and $mockBl.VolumeStatus -eq "EncryptionInProgress") | Should -Be $true
-        }
-
-        It "FAIL: ProtectionStatus Off" {
-            $mockBl = [PSCustomObject]@{
-                ProtectionStatus = "Off"
-            }
-            $mockBl.ProtectionStatus -eq "Off" | Should -Be $true
-        }
-
-        It "REQUIRES ELEVATION: Not running as admin" {
-            $isAdmin = $false
-            $isAdmin | Should -Be $false
+        Mock Get-SecurityFeatureConnectionProfile {
+            return @([PSCustomObject]@{ NetworkCategory = 'Private' })
         }
     }
 
-    Context "Device Encryption (SEC-DE-001)" {
-        It "NOT APPLICABLE: Non-Home edition" {
-            $mockOs = [PSCustomObject]@{
-                Caption = "Microsoft Windows 11 Pro"
-            }
-            $isHome = $mockOs.Caption -like "*Home*"
-            $isHome | Should -Be $false
+    Context "Elevation (SEC-ELEV-001)" {
+        It "Non-admin marks elevation, BitLocker, Secure Boot, and TPM as REQUIRES ELEVATION" {
+            Mock Test-SecurityFeatureIsAdmin { return $false }
+
+            $results = Test-SecurityFeature
+            ($results | Where-Object CheckId -eq 'SEC-ELEV-001').Status | Should -Be 'REQUIRES ELEVATION'
+            ($results | Where-Object CheckId -eq 'SEC-BL-001').Status   | Should -Be 'REQUIRES ELEVATION'
+            ($results | Where-Object CheckId -eq 'SEC-SB-001').Status   | Should -Be 'REQUIRES ELEVATION'
+            ($results | Where-Object CheckId -eq 'SEC-TPM-001').Status  | Should -Be 'REQUIRES ELEVATION'
         }
 
-        It "PASS: Windows Home with ProtectionStatus=1" {
-            $mockVol = [PSCustomObject]@{
-                DeviceID = "C:"
-            }
-            $psResult = [PSCustomObject]@{
-                ProtectionStatus = 1
-            }
-            $protectionStatus = 1
-            ($protectionStatus -eq 1) | Should -Be $true
+        It "Admin marks SEC-ELEV-001 as PASS" {
+            $results = Test-SecurityFeature
+            ($results | Where-Object CheckId -eq 'SEC-ELEV-001').Status | Should -Be 'PASS'
+        }
+    }
+
+    Context "BitLocker (SEC-BL-001) & Device Encryption (SEC-DE-001)" {
+        It "BL-01: PASS when ProtectionStatus=On and VolumeStatus=FullyEncrypted" {
+            $results = Test-SecurityFeature
+            ($results | Where-Object CheckId -eq 'SEC-BL-001').Status | Should -Be 'PASS'
         }
 
-        It "FAIL: Windows Home with no protected volumes" {
-            $protectionStatus = 0
-            ($protectionStatus -eq 1) | Should -Be $false
+        It "BL-02: FAIL when EncryptionInProgress" {
+            Mock Get-SecurityFeatureBitLockerVolume {
+                return [PSCustomObject]@{ ProtectionStatus = 'On'; VolumeStatus = 'EncryptionInProgress'; EncryptionMethod = 'XtsAes256'; VolumeType = 'OperatingSystem'; KeyProtector = @() }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $r.Status | Should -Be 'FAIL'
+            $r.Summary | Should -Match 'in progress'
+        }
+
+        It "BL-03: FAIL when On + FullyDecrypted (not mislabeled decryption in progress)" {
+            Mock Get-SecurityFeatureBitLockerVolume {
+                return [PSCustomObject]@{ ProtectionStatus = 'On'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; VolumeType = 'OperatingSystem'; KeyProtector = @() }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $r.Status | Should -Be 'FAIL'
+            $r.Summary | Should -Not -Match 'decryption in progress'
+        }
+
+        It "BL-04: FAIL when ProtectionStatus=Off" {
+            Mock Get-SecurityFeatureBitLockerVolume {
+                return [PSCustomObject]@{ ProtectionStatus = 'Off'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; VolumeType = 'OperatingSystem'; KeyProtector = @() }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $r.Status | Should -Be 'FAIL'
+        }
+
+        It "BL-05: UNKNOWN when BitLocker returns unexpected status" {
+            Mock Get-SecurityFeatureBitLockerVolume {
+                return [PSCustomObject]@{ ProtectionStatus = 'Unknown'; VolumeStatus = 'Unknown'; EncryptionMethod = 'None'; VolumeType = 'OperatingSystem'; KeyProtector = @() }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $r.Status | Should -Be 'UNKNOWN'
+        }
+
+        It "BL-06: REQUIRES ELEVATION on UnauthorizedAccessException" {
+            Mock Get-SecurityFeatureBitLockerVolume { throw [System.UnauthorizedAccessException]::new('Access denied') }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $r.Status | Should -Be 'REQUIRES ELEVATION'
+        }
+
+        It "DE-01: PASS on Windows Home when volume ProtectionStatus=1" {
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Home' } }
+            Mock Get-SecurityFeatureEncryptableVolume { return @([PSCustomObject]@{ DeviceID = 'C:' }) }
+            Mock Get-SecurityFeatureEncryptableVolumeStatus { return [PSCustomObject]@{ ProtectionStatus = 1 } }
+
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
+            $r.Status | Should -Be 'PASS'
+        }
+
+        It "DE-02: UNKNOWN on Windows Home when GetProtectionStatus fails for all volumes" {
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Home' } }
+            Mock Get-SecurityFeatureEncryptableVolume { return @([PSCustomObject]@{ DeviceID = 'C:' }) }
+            Mock Get-SecurityFeatureEncryptableVolumeStatus { throw 'CIM method failed' }
+
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
+            $r.Status | Should -Be 'UNKNOWN'
+        }
+
+        It "DE-03: NOT APPLICABLE on Windows Pro" {
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
+            $r.Status | Should -Be 'NOT APPLICABLE'
         }
     }
 
     Context "Secure Boot (SEC-SB-001)" {
-        It "PASS: Confirm-SecureBootUEFI returns True" {
-            $sb = $true
-            $sb | Should -Be $true
+        It "SB-01: PASS when Confirm-SecureBootUEFI returns True" {
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-SB-001'
+            $r.Status | Should -Be 'PASS'
         }
 
-        It "FAIL: Confirm-SecureBootUEFI returns False" {
-            $sb = $false
-            $sb | Should -Be $false
+        It "SB-02: FAIL when Confirm-SecureBootUEFI returns False" {
+            Mock Confirm-SecurityFeatureSecureBoot { return $false }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-SB-001'
+            $r.Status | Should -Be 'FAIL'
         }
 
-        It "REQUIRES ELEVATION: Not running as admin" {
-            $isAdmin = $false
-            $isAdmin | Should -Be $false
+        It "SB-03: REQUIRES ELEVATION on UnauthorizedAccessException" {
+            Mock Confirm-SecurityFeatureSecureBoot { throw [System.UnauthorizedAccessException]::new('Access denied') }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-SB-001'
+            $r.Status | Should -Be 'REQUIRES ELEVATION'
         }
 
-        It "ERROR: Typed exception handling for UnauthorizedAccessException" {
-            $ex = [System.UnauthorizedAccessException]::new("Access denied")
-            ($ex -is [System.UnauthorizedAccessException]) | Should -Be $true
-        }
-    }
-
-    Context "Windows Defender (SEC-WD-001)" {
-        It "PASS: Third-party AV detected" {
-            $defender = [PSCustomObject]@{
-                AntivirusEnabled         = $false
-                RealTimeProtectionEnabled= $false
-            }
-            $thirdPartyAv = $true
-            $thirdPartyAv | Should -Be $true
+        It "SB-04: NOT APPLICABLE on PlatformNotSupportedException (legacy BIOS)" {
+            Mock Confirm-SecurityFeatureSecureBoot { throw [System.PlatformNotSupportedException]::new('Cmdlet not supported on this platform') }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-SB-001'
+            $r.Status | Should -Be 'NOT APPLICABLE'
         }
 
-        It "PASS: AntivirusEnabled and RealTimeProtectionEnabled True" {
-            $defender = [PSCustomObject]@{
-                AntivirusEnabled         = $true
-                RealTimeProtectionEnabled= $true
-                AntivirusSignatureVersion = "1.463.549.0"
-                AntivirusSignatureLastUpdated = (Get-Date).AddDays(-1)
-            }
-            ($defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled) | Should -Be $true
-        }
-
-        It "FAIL: AntivirusEnabled but RealTimeProtectionEnabled False" {
-            $defender = [PSCustomObject]@{
-                AntivirusEnabled         = $true
-                RealTimeProtectionEnabled= $false
-            }
-            ($defender.AntivirusEnabled -and -not $defender.RealTimeProtectionEnabled) | Should -Be $true
-        }
-
-        It "FAIL: AntivirusEnabled False, no third-party AV" {
-            $defender = [PSCustomObject]@{
-                AntivirusEnabled         = $false
-                RealTimeProtectionEnabled= $false
-            }
-            $thirdPartyAv = $false
-            (-not $defender.AntivirusEnabled -and -not $thirdPartyAv) | Should -Be $true
+        It "SB-05: ERROR on generic exception" {
+            Mock Confirm-SecurityFeatureSecureBoot { throw [System.InvalidOperationException]::new('Unexpected error') }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-SB-001'
+            $r.Status | Should -Be 'ERROR'
         }
     }
 
-    Context "Windows Firewall (SEC-FW-001)" {
-        It "PASS: All active network profiles enabled" {
-            $fwProfiles = @(
-                [PSCustomObject]@{ Name = "Domain"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" },
-                [PSCustomObject]@{ Name = "Private"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" },
-                [PSCustomObject]@{ Name = "Public"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" }
-            )
-            $activeCategories = @("Private", "Public")
-            $allEnabled = $true
-            foreach ($cat in $activeCategories) {
-                $profileName = @{ 'DomainAuthenticated'='Domain'; 'Domain'='Domain'; 'Private'='Private'; 'Public'='Public' }[$cat]
-                $fw = $fwProfiles | Where-Object { $_.Name -eq $profileName } | Select-Object -First 1
-                if ($fw -and -not $fw.Enabled) { $allEnabled = $false }
-            }
-            $allEnabled | Should -Be $true
+    Context "TPM 2.0 (SEC-TPM-001)" {
+        It "TPM-01: PASS when present, ready, enabled, activated, and spec 2.x" {
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-TPM-001'
+            $r.Status | Should -Be 'PASS'
         }
 
-        It "FAIL: Active profile has firewall disabled" {
-            $fwProfiles = @(
-                [PSCustomObject]@{ Name = "Public"; Enabled = $false; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" }
-            )
-            $activeCategories = @("Public")
-            $allEnabled = $true
-            foreach ($cat in $activeCategories) {
-                $profileName = @{ 'DomainAuthenticated'='Domain'; 'Domain'='Domain'; 'Private'='Private'; 'Public'='Public' }[$cat]
-                $fw = $fwProfiles | Where-Object { $_.Name -eq $profileName } | Select-Object -First 1
-                if ($fw -and -not $fw.Enabled) { $allEnabled = $false }
-            }
-            $allEnabled | Should -Be $false
+        It "TPM-02: FAIL when spec version is 1.2" {
+            Mock Get-SecurityFeatureCimTpm { return [PSCustomObject]@{ SpecVersion = '1.2, 2, 3' } }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-TPM-001'
+            $r.Status | Should -Be 'FAIL'
         }
 
-        It "PASS: No active network connection (reports all ActiveStore states)" {
-            $fwProfiles = @(
-                [PSCustomObject]@{ Name = "Domain"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" },
-                [PSCustomObject]@{ Name = "Private"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" },
-                [PSCustomObject]@{ Name = "Public"; Enabled = $true; DefaultInboundAction = "Block"; DefaultOutboundAction = "Allow" }
-            )
-            $activeCategories = @()
-            $anyActiveFound = $false
-            $anyActiveFound | Should -Be $false
+        It "TPM-03: UNKNOWN when TPM is active but SpecVersion cannot be determined" {
+            Mock Get-SecurityFeatureCimTpm { return $null }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-TPM-001'
+            $r.Status | Should -Be 'UNKNOWN'
+        }
+
+        It "TPM-04: FAIL when TPM is present and ready but not enabled/activated" {
+            Mock Get-SecurityFeatureTpm {
+                return [PSCustomObject]@{ TpmPresent = $true; TpmReady = $true; TpmEnabled = $false; TpmActivated = $false; TpmOwned = $false; ManufacturerIdTxt = 'MSFT'; ManufacturerVersion = '7.2' }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-TPM-001'
+            $r.Status | Should -Be 'FAIL'
+        }
+
+        It "TPM-05: ERROR when Get-Tpm throws" {
+            Mock Get-SecurityFeatureTpm { throw 'TPM query error' }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-TPM-001'
+            $r.Status | Should -Be 'ERROR'
+        }
+    }
+
+    Context "Windows Defender & Third-Party AV (SEC-WD-001 - F-10)" {
+        It "DEF-01: PASS when Defender AV + RTP enabled with fresh signatures" {
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'PASS'
+        }
+
+        It "DEF-02: FAIL when Defender signatures are stale (>7 days)" {
+            Mock Get-SecurityFeatureMpComputerStatus {
+                return [PSCustomObject]@{
+                    AntivirusEnabled              = $true
+                    RealTimeProtectionEnabled     = $true
+                    AntivirusSignatureAge         = 14
+                    AntivirusSignatureVersion     = '1.400.0.0'
+                    AntivirusSignatureLastUpdated = (Get-Date).AddDays(-14)
+                    QuickScanEndTime              = (Get-Date).AddDays(-1)
+                    FullScanEndTime               = (Get-Date).AddDays(-5)
+                }
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'FAIL'
+            $r.Summary | Should -Match 'stale'
+        }
+
+        It "DEF-03: PASS when third-party AV is active and up-to-date (productState 0x061000)" {
+            Mock Get-SecurityFeatureMpComputerStatus {
+                return [PSCustomObject]@{ AntivirusEnabled = $false; RealTimeProtectionEnabled = $false }
+            }
+            Mock Get-SecurityFeatureAntiVirusProduct {
+                return @([PSCustomObject]@{ displayName = 'CrowdStrike Falcon'; productState = 0x061000 })
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'PASS'
+            $r.Summary | Should -Match 'CrowdStrike Falcon'
+        }
+
+        It "DEF-04: FAIL when third-party AV has outdated definitions (productState 0x061010)" {
+            Mock Get-SecurityFeatureMpComputerStatus {
+                return [PSCustomObject]@{ AntivirusEnabled = $false; RealTimeProtectionEnabled = $false }
+            }
+            Mock Get-SecurityFeatureAntiVirusProduct {
+                return @([PSCustomObject]@{ displayName = 'ThirdParty AV'; productState = 0x061010 })
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'FAIL'
+            $r.Summary | Should -Match 'out of date'
+        }
+
+        It "DEF-05: UNKNOWN (never blanket PASS) when third-party AV has undecodable productState" {
+            Mock Get-SecurityFeatureMpComputerStatus {
+                return [PSCustomObject]@{ AntivirusEnabled = $false; RealTimeProtectionEnabled = $false }
+            }
+            Mock Get-SecurityFeatureAntiVirusProduct {
+                return @([PSCustomObject]@{ displayName = 'Opaque AV'; productState = $null })
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'UNKNOWN'
+        }
+
+        It "DEF-06: PASS when Defender query fails but active up-to-date third-party AV is registered" {
+            Mock Get-SecurityFeatureMpComputerStatus { throw 'Defender service disabled' }
+            Mock Get-SecurityFeatureAntiVirusProduct {
+                return @([PSCustomObject]@{ displayName = 'SentinelOne'; productState = 0x061000 })
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'PASS'
+        }
+
+        It "DEF-07: ERROR when Defender query fails and no third-party AV is registered" {
+            Mock Get-SecurityFeatureMpComputerStatus { throw 'Defender service unavailable' }
+            Mock Get-SecurityFeatureAntiVirusProduct { return @() }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-WD-001'
+            $r.Status | Should -Be 'ERROR'
+        }
+    }
+
+    Context "Windows Firewall (SEC-FW-001 - F-11)" {
+        It "FW-01: PASS when active network profile is enabled" {
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-FW-001'
+            $r.Status | Should -Be 'PASS'
+        }
+
+        It "FW-02: FAIL when active network profile is disabled" {
+            Mock Get-SecurityFeatureFirewallProfile {
+                return @(
+                    [PSCustomObject]@{ Name = 'Domain'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' },
+                    [PSCustomObject]@{ Name = 'Private'; Enabled = $false; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' },
+                    [PSCustomObject]@{ Name = 'Public'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' }
+                )
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-FW-001'
+            $r.Status | Should -Be 'FAIL'
+        }
+
+        It "FW-03: PASS when no active network and ALL profiles are enabled" {
+            Mock Get-SecurityFeatureConnectionProfile { return @() }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-FW-001'
+            $r.Status | Should -Be 'PASS'
+        }
+
+        It "FW-04: FAIL when no active network and only SOME profiles are enabled" {
+            Mock Get-SecurityFeatureConnectionProfile { return @() }
+            Mock Get-SecurityFeatureFirewallProfile {
+                return @(
+                    [PSCustomObject]@{ Name = 'Domain'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' },
+                    [PSCustomObject]@{ Name = 'Private'; Enabled = $false; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' },
+                    [PSCustomObject]@{ Name = 'Public'; Enabled = $true; DefaultInboundAction = 'Block'; DefaultOutboundAction = 'Allow' }
+                )
+            }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-FW-001'
+            $r.Status | Should -Be 'FAIL'
+        }
+
+        It "FW-05: ERROR when no firewall profiles are returned" {
+            Mock Get-SecurityFeatureFirewallProfile { return @() }
+            $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-FW-001'
+            $r.Status | Should -Be 'ERROR'
         }
     }
 }

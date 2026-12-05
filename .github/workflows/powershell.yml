@@ -154,28 +154,18 @@ jobs:
       - name: Run Pester unit tests
         shell: pwsh
         run: |
-          Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction SilentlyContinue
-          Import-Module Pester -MinimumVersion 6.0 -Force -ErrorAction SilentlyContinue
-
-          # Import module and dot-source internal functions before running tests
-          Import-Module ./win11-cve-audit.psd1 -Force -ErrorAction Stop
-          . ./functions/6.Get-WingetUpdate.ps1
-          . ./functions/3.Get-KevVulnerabilityStatus.ps1
-
-          $totalPassed = 0
-          $totalFailed = 0
-          $totalCount = 0
-          foreach ($testFile in @('tests\Winget.Tests.ps1', 'tests\Syntax.Tests.ps1')) {
-            $result = Invoke-Pester -Path $testFile -Output Detailed -PassThru
-            $totalPassed += $result.PassedCount
-            $totalFailed += $result.FailedCount
-            $totalCount += $result.TotalCount
+          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -eq [version]'6.2.0' })) {
+            Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction Stop
           }
-          if ($totalFailed -gt 0) {
-            Write-Error "Pester tests failed: $totalFailed of $totalCount"
+          Import-Module Pester -RequiredVersion 6.2.0 -Force -ErrorAction Stop
+          Write-Host "Using Pester $((Get-Module Pester).Version)"
+
+          $result = Invoke-Pester -Path tests -Output Detailed -PassThru
+          if ($result.FailedCount -gt 0 -or $result.TotalCount -eq 0) {
+            Write-Error "Pester tests failed: $($result.FailedCount) of $($result.TotalCount)"
             exit 1
           }
-          Write-Host "[PASS] All Pester tests passed ($totalPassed/$totalCount)"
+          Write-Host "[PASS] All Pester tests passed ($($result.PassedCount)/$($result.TotalCount))"
 
   powershell-51:
     name: PowerShell 5.1 Compatibility
@@ -250,27 +240,18 @@ jobs:
       - name: Run Pester unit tests
         shell: powershell
         run: |
-          Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction SilentlyContinue
-          Import-Module Pester -MinimumVersion 6.0 -Force -ErrorAction SilentlyContinue
-
-          Import-Module ./win11-cve-audit.psd1 -Force -ErrorAction Stop
-          . ./functions/6.Get-WingetUpdate.ps1
-          . ./functions/3.Get-KevVulnerabilityStatus.ps1
-
-          $totalPassed = 0
-          $totalFailed = 0
-          $totalCount = 0
-          foreach ($testFile in @('tests\Winget.Tests.ps1', 'tests\Syntax.Tests.ps1', 'tests\Report.Tests.ps1', 'tests\Kev.Tests.ps1', 'tests\SecurityFeature.Tests.ps1', 'tests\Inventory.Tests.ps1', 'tests\BuildInfo.Tests.ps1', 'tests\PendingUpdate.Tests.ps1')) {
-            $result = Invoke-Pester -Path $testFile -Output Detailed -PassThru
-            $totalPassed += $result.PassedCount
-            $totalFailed += $result.FailedCount
-            $totalCount += $result.TotalCount
+          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -eq [version]'6.2.0' })) {
+            Install-Module Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -ErrorAction Stop
           }
-          if ($totalFailed -gt 0) {
-            Write-Error "Pester tests failed: $totalFailed of $totalCount"
+          Import-Module Pester -RequiredVersion 6.2.0 -Force -ErrorAction Stop
+          Write-Host "Using Pester $((Get-Module Pester).Version)"
+
+          $result = Invoke-Pester -Path tests -Output Detailed -PassThru
+          if ($result.FailedCount -gt 0 -or $result.TotalCount -eq 0) {
+            Write-Error "Pester tests failed: $($result.FailedCount) of $($result.TotalCount)"
             exit 1
           }
-          Write-Host "[PASS] All Pester tests passed ($totalPassed/$totalCount)"
+          Write-Host "[PASS] All Pester tests passed ($($result.PassedCount)/$($result.TotalCount))"
 
   integration-test:
     name: Windows Integration Test
@@ -315,13 +296,17 @@ jobs:
           }
           Write-Host "[PASS] All 10 report sections present"
 
-          # Report content assertions: key content must be present for a valid audit
+          # Report content assertions: verify actual OS build number and key structured fields
+          $actualBuild = (Get-CimInstance Win32_OperatingSystem).BuildNumber
+          if ($report -notmatch [regex]::Escape("| Build | $actualBuild |")) {
+            Write-Error "Report does not contain expected OS BuildNumber '$actualBuild'"
+            exit 1
+          }
           $requiredContent = @(
             'Security Posture Score',
-            'Build',
-            'UBR',
-            'Channel',
-            'Architecture'
+            '\| UBR \|',
+            '\| Channel \|',
+            '\| Architecture \|'
           )
           $missingContent = @()
           foreach ($item in $requiredContent) {
@@ -333,7 +318,7 @@ jobs:
             Write-Error "Report missing content: $($missingContent -join ', ')"
             exit 1
           }
-          Write-Host "[PASS] Report content assertions passed"
+          Write-Host "[PASS] Report content assertions passed (Build=$actualBuild)"
           # Guardrail: fail if report contains fatal collector errors
           if ($report -match 'A parameter cannot be found|KEV assessment: ERROR') {
             Write-Error "Integration audit report contains fatal collector errors."

@@ -74,4 +74,23 @@ Describe "Get-WindowsBuildInfo - F-16 Build Info" {
         $result = Get-WindowsBuildInfo
         $result.Channel | Should -Be 'Dev'
     }
+
+    It 'Maps ARM64 processor architecture (12) to ARM64 (F-16)' {
+        $os = [PSCustomObject]@{
+            BuildNumber    = 26100
+            Version        = '10.0.26100.33828'
+            Caption        = 'Microsoft Windows 11 Pro'
+            InstallDate    = '20260101000000.000000+***'
+            LastBootUpTime = '20260102000000.000000+***'
+        }
+
+        Mock Get-LocalSoftwareBuildInfoOS { return $os }
+        Mock Get-LocalSoftwareBuildInfoProcessor { return @([PSCustomObject]@{ Architecture = 12 }) }
+        Mock Get-LocalSoftwareBuildInfoUBR { return 33828 }
+        Mock Get-ReleaseChannelStatus { return $null }
+
+        $result = Get-WindowsBuildInfo
+        $result.Architecture | Should -Be 'ARM64'
+        $result.Channel | Should -Be 'Unknown'
+    }
 }

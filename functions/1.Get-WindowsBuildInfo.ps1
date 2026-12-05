@@ -50,6 +50,22 @@ function Get-LocalSoftwareBuildInfoUBR {
     (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).UBR
 }
 
+function Get-LocalSoftwareBuildInfoDisplayVersion {
+    <#
+    .SYNOPSIS
+        Gets Windows DisplayVersion (e.g., 24H2) from registry (wrapper for mocking in tests).
+    .OUTPUTS
+        The DisplayVersion string or $null.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $props = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    if ($props.DisplayVersion) { return $props.DisplayVersion }
+    if ($props.ReleaseId) { return $props.ReleaseId }
+    return $null
+}
+
 function Get-WindowsBuildInfo {
     <#
     .SYNOPSIS
@@ -97,16 +113,18 @@ function Get-WindowsBuildInfo {
                 1 { "MIPS" }
                 2 { "Alpha" }
                 3 { "PowerPC" }
+                5 { "ARM" }
                 6 { "IA64" }
                 9 { "x64" }
+                12 { "ARM64" }
                 default { "Unknown ($($procArch.Architecture))" }
             }
         } catch {
             Write-Warning "Unable to retrieve processor architecture: $($_.Exception.Message)"
         }
 
-        # Get release channel
-        $channel = "Release"
+        # Get release channel (never fabricate "Release" when unavailable)
+        $channel = "Unknown"
         try {
             $channelInfo = Get-ReleaseChannelStatus -ErrorAction SilentlyContinue
             if ($channelInfo -and $channelInfo.Channel) {
@@ -116,18 +134,27 @@ function Get-WindowsBuildInfo {
             Write-Warning "Unable to retrieve release channel: $($_.Exception.Message)"
         }
 
+        # Get DisplayVersion (e.g., 24H2)
+        $displayVersion = $null
+        try {
+            $displayVersion = Get-LocalSoftwareBuildInfoDisplayVersion
+        } catch {
+            Write-Verbose "Unable to retrieve DisplayVersion: $($_.Exception.Message)"
+        }
+
         [PSCustomObject]@{
-            BuildNumber   = $os.BuildNumber
-            UBR           = $ubr
-            FullBuild     = $fullBuild
-            FullVersion   = $fullBuild
-            Channel       = $channel
-            InstallDate   = $os.InstallDate
-            LastBoot      = $os.LastBootUpTime
-            OSCaption     = $os.Caption
-            Version       = $os.Version
-            Edition       = $edition
-            Architecture  = $architecture
+            BuildNumber    = $os.BuildNumber
+            UBR            = $ubr
+            FullBuild      = $fullBuild
+            FullVersion    = $fullBuild
+            DisplayVersion = $displayVersion
+            Channel        = $channel
+            InstallDate    = $os.InstallDate
+            LastBoot       = $os.LastBootUpTime
+            OSCaption      = $os.Caption
+            Version        = $os.Version
+            Edition        = $edition
+            Architecture   = $architecture
         }
     } catch {
         Write-Error "Failed to get Windows build info: $_"

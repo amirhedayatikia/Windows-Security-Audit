@@ -9,16 +9,17 @@ function Get-AuditData {
         object with the results plus audit metadata.
 
     .PARAMETER LookbackMonths
-        KEV lookback window in months, anchored at the audit start date (default: 0 = all historical).
+        KEV lookback window in months, anchored at the audit start date (default: 12; 0 = all historical).
 
     .OUTPUTS
         PSCustomObject with AuditDate, WindowStart, Build, Features, Apps,
         Coverage, Wu, KevStatus, KevError, AuditComplete, WingetError, WuError,
-        Updates, ModuleVersion
+        Updates, CollectionFailures, ModuleVersion
     #>
     [CmdletBinding()]
     param(
-        [int]$LookbackMonths = 0
+        [ValidateRange(0, 120)]
+        [int]$LookbackMonths = 12
     )
 
     $auditDate = Get-Date
@@ -94,6 +95,21 @@ function Get-AuditData {
     if ($wu -and $wu.Status -eq 'ERROR') {
         $wuError = $wu.Error
         $collectionFailures += "Windows Update check failed: $wuError"
+        $auditComplete = $false
+    }
+
+    # Track MSRC per-CVE API lookup failures: if any KEV rows failed due to MSRC API error, mark incomplete
+    if ($kevStatus -and $kevStatus.Count -gt 0) {
+        $msrcApiErrors = @($kevStatus | Where-Object { $_.Status -eq 'UNKNOWN' -and $_.VulnerabilitySourceError -match 'MSRC SUG API lookup error' })
+        if ($msrcApiErrors.Count -gt 0) {
+            $collectionFailures += "MSRC SUG API lookup failed for $($msrcApiErrors.Count) of $($kevStatus.Count) KEV entries"
+            $auditComplete = $false
+        }
+    }
+
+    # Any collection failure (null build, null/empty features, unavailable inventory, null WU/winget, etc.)
+    # means the audit is incomplete and must never be reported as "No critical findings".
+    if ($collectionFailures.Count -gt 0) {
         $auditComplete = $false
     }
 
@@ -175,9 +191,16 @@ function Get-AuditCount {
         }
     }
     if ($Data.Wu) {
-        if ($Data.Wu.Status -eq 'AFFECTED') { $counts.PendingWindowsUpdates += $Data.Wu.Items.Count }
+        if ($Data.Wu.Status -eq 'AFFECTED') {
+            $wuItemCount = if ($Data.Wu.Items) { @($Data.Wu.Items).Count } else { 0 }
+            if ($wuItemCount -gt 0) {
+                $counts.PendingWindowsUpdates += $wuItemCount
+            } elseif ($Data.Wu.PendingReboot) {
+                $counts.PendingWindowsUpdates += 1
+            }
+        }
         elseif ($Data.Wu.Status -eq 'ERROR') { $counts.ERROR++ }
-        elseif ($Data.Wu.Status -eq 'NOT AFFECTED') { $counts['NOT AFFECTED']++ }
+        elseif ($Data.Wu.Status -eq 'REQUIRES ELEVATION') { $counts['REQUIRES ELEVATION']++ }
     }
     # If KEV check failed, zero out KEV-specific counters only
     if ($Data.KevError) {
@@ -217,10 +240,10 @@ function Write-AuditReportMarkdown {
         Data object from Get-AuditData.
 
     .PARAMETER Counts
-        Counts hashtable from Get-AuditCounts.
+        Counts hashtable from Get-AuditCount.
 
     .PARAMETER CriticalIssues
-        Integer critical issues count from Get-AuditCounts.
+        Integer critical issues count from Get-AuditCount.
 
     .PARAMETER LookbackMonths
         KEV lookback window in months.
@@ -274,12 +297,18 @@ function Write-AuditReportMarkdown {
     AddLine "| Available Winget Updates | $($Counts.AvailableWingetUpdates) |"
     AddBlank
 
-    # High-level assessment: only security check failures (not KEV UNKNOWN) count as critical
+    # High-level assessment: incomplete audits always take precedence over clean verdicts
     if (-not $Data.AuditComplete) {
         AddLine "**Overall: Audit incomplete** - one or more required checks failed or were skipped."
-        if ($Data.KevError) { AddLine "  - KEV catalog check failed: $($Data.KevError)" }
-        if ($Data.WuError) { AddLine "  - Windows Update check failed: $($Data.WuError)" }
-        if ($Data.WingetError) { AddLine "  - winget update check failed: $($Data.WingetError)" }
+        if ($Data.CollectionFailures -and $Data.CollectionFailures.Count -gt 0) {
+            foreach ($failure in $Data.CollectionFailures) {
+                AddLine "  - $failure"
+            }
+        } else {
+            if ($Data.KevError) { AddLine "  - KEV catalog check failed: $($Data.KevError)" }
+            if ($Data.WuError) { AddLine "  - Windows Update check failed: $($Data.WuError)" }
+            if ($Data.WingetError) { AddLine "  - winget update check failed: $($Data.WingetError)" }
+        }
     } elseif ($CriticalIssues -gt 0) {
         AddLine "**Overall: $CriticalIssues critical finding(s) require attention** (Failed checks, vulnerable KEV entries, pending updates, or unresolved errors)"
     } else {
@@ -355,7 +384,7 @@ function Write-AuditReportMarkdown {
     if ($Data.Build) {
         $installDate = try { (Get-Date $Data.Build.InstallDate -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
         $lastBoot = try { (Get-Date $Data.Build.LastBoot -Format 'yyyy-MM-dd HH:mm') } catch { "N/A" }
-        $channelVal = if ($Data.Build.Channel) { Clean $Data.Build.Channel } else { "Release" }
+        $channelVal = if ($Data.Build.Channel) { Clean $Data.Build.Channel } else { "Unknown" }
         $channelLine = '| Channel | {0} |' -f $channelVal
         $osLine = '| OS | {0} |' -f (Clean $Data.Build.OSCaption)
         $buildLine = '| Build | {0} |' -f $Data.Build.BuildNumber
@@ -628,10 +657,10 @@ function Write-AuditReportJson {
         Data object from Get-AuditData.
 
     .PARAMETER Counts
-        Counts hashtable from Get-AuditCounts.
+        Counts hashtable from Get-AuditCount.
 
     .PARAMETER CriticalIssues
-        Integer critical issues count from Get-AuditCounts.
+        Integer critical issues count from Get-AuditCount.
 
     .PARAMETER LookbackMonths
         KEV lookback window in months.
@@ -665,7 +694,7 @@ function Write-AuditReportJson {
             auditDate           = $auditDate.ToString("o")
             auditDurationMs     = 0
             auditComplete       = $Data.AuditComplete
-            auditErrors         = @()
+            auditErrors         = if ($Data.CollectionFailures) { @($Data.CollectionFailures) } else { @() }
         }
         machineMetadata     = if ($Data.Build) { [PSCustomObject]@{
             osCaption       = $Data.Build.OSCaption
@@ -919,7 +948,8 @@ function New-AuditReport {
     [CmdletBinding(SupportsShouldProcess=$true)]
     param(
         [string]$OutputPath = (Join-Path $PWD "security-audit-report.md"),
-        [int]$LookbackMonths = 0,
+        [ValidateRange(0, 120)]
+        [int]$LookbackMonths = 12,
         [ValidateSet('Markdown','JSON')]
         [string]$Format = 'Markdown'
     )
@@ -948,4 +978,14 @@ function New-AuditReport {
 
     $reportText | Out-File -FilePath $OutputPath -Encoding UTF8
     return $reportText
+}
+
+function Get-LastAuditResult {
+    <#
+    .SYNOPSIS
+        Returns metadata from the most recent New-AuditReport invocation.
+    #>
+    [CmdletBinding()]
+    param()
+    return $script:LastAuditResult
 }

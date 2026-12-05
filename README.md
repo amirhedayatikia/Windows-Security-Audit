@@ -23,10 +23,10 @@ A portable, read-only security audit tool and report generator for Windows 11 sy
    - MSIX/AppX (current user)
    - Deduplication by (Id, Scope, Architecture) — not display name
    - Coverage metadata (source counts)
-5. **CISA KEV Coverage** — Every Microsoft Windows KEV entry from the lookback window (default: all historical entries, use `-LookbackMonths N` to limit), with per-CVE verdict:
+5. **CISA KEV Coverage** — Every Microsoft Windows KEV entry from the lookback window (default: 12 months, use `-LookbackMonths 0` for all historical entries), with per-CVE verdict:
    - PATCHED / VULNERABLE / NOT AFFECTED / UNKNOWN
    - Confidence scoring: High (direct MSRC fix metadata), Low (limited metadata)
-   - Fixed build, KB article, ransomware flag, CVSS, severity
+   - Fixed build (maximum fixed build for the installed build line), KB article, ransomware flag, CVSS, severity
 6. **Available Updates (winget)** — Structured outcome: UpdatesAvailable / NoUpdates / Unavailable / ExecutionFailed / SourceError / ParseError / Unknown
 7. **Pending Windows Updates** — Windows Update Agent COM scan (read-only):
    - Applicable updates with Title, KB, Category, Severity, Download Size
@@ -46,11 +46,14 @@ powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1
 
 ### With Options
 ```powershell
-# Custom output path (LookbackMonths defaults to 0 = all historical KEVs)
-powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\my-report.md" -LookbackMonths 6
+# Custom output path and KEV lookback window (default: 12 months; 0 = all historical)
+powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\my-report.md" -LookbackMonths 12
 
-# Exit non-zero on critical findings (CI/automation-friendly; default: $true)
-powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -ExitOnCriticalFindings
+# JSON output (schema win11-cve-audit-report-v1)
+powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\my-report.json" -Format JSON -NonInteractive
+
+# CI/automation mode with distinct exit codes (0 = clean, 1 = findings, 2 = audit incomplete)
+powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -NonInteractive -ExitOnCriticalFindings
 ```
 
 ### Import as Module
@@ -83,10 +86,11 @@ The audit generates a `security-audit-report.md` containing all sections above. 
 ```
 Windows-Security-Audit/
 ├── win11-cve-audit.ps1      # Main entry point script
-├── win11-cve-audit.psm1     # PowerShell module manifest
-├── win11-cve-audit.psd1     # Module definition file
+├── win11-cve-audit.psm1     # PowerShell module loader
+├── win11-cve-audit.psd1     # PowerShell module manifest
 ├── functions/               # Modular PowerShell functions
 │   ├── 0.Invoke-AuditRestMethod.ps1
+│   ├── 0.New-AssessmentResult.ps1
 │   ├── 1.Get-WindowsBuildInfo.ps1
 │   ├── 2.Get-LocalSoftwareInventory.ps1
 │   ├── 3.Get-KevVulnerabilityStatus.ps1
@@ -112,6 +116,8 @@ Windows-Security-Audit/
 | MSRC SUG API v2.0 | Vulnerability details, affected products, fixed builds | No |
 | Windows Update Agent (COM) | Pending Windows Updates | No |
 | winget | Windows package updates | No |
+| NVD API v2.0 (optional) | Third-party application CVE lookup (not wired into default report) | No |
+| endoflife.date API (optional) | Windows support lifecycle lookup (not wired into default report) | No |
 | Local WMI/CIM | System info, security features | No |
 | Registry | Installed applications | No |
 
@@ -120,9 +126,9 @@ Windows-Security-Audit/
 - PowerShell 5.1+ (built into Windows 11)
 - Internet access for KEV/MSRC/winget queries
 - **No admin rights required** for most checks (read-only)
-- **Administrator privileges required** for TPM and Secure Boot queries (explicitly reported as REQUIRES ELEVATION)
-- Pester 6+ (optional, for regression tests: `Install-Module -Name Pester -Force -Scope CurrentUser`)
-- CI runs on PowerShell 7 (`pwsh`) and Windows PowerShell 5.1 (`powershell`) to verify the module works on both
+- **Administrator privileges required** for BitLocker, TPM, and Secure Boot queries (explicitly reported as REQUIRES ELEVATION)
+- Pester 6.2.0 (optional, for regression tests: `Install-Module -Name Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser`)
+- CI runs on PowerShell 7 (`pwsh`) and Windows PowerShell 5.1 (`powershell`). Note: GitHub Actions `windows-latest` is a Windows Server image, so it verifies cross-version compatibility but does not replace manual testing on Windows 11 Home/Pro hardware.
 
 ## Installation
 
@@ -147,9 +153,8 @@ Windows-Security-Audit/
 
 This script is **read-only** and performs no system modifications:
 - Only reads local registry and system information
-- Only queries public, unauthenticated APIs
-- No data is collected or transmitted beyond the audit report
-- TLS 1.2+ enforced for all HTTPS connections (via Invoke-AuditRestMethod)
+- Only queries public, unauthenticated APIs (outbound HTTPS requests are sent to CISA KEV, MSRC SUG, and `winget` sources; no personal or machine-identifying telemetry is transmitted)
+- TLS 1.2+ enabled for all HTTPS connections (via `Invoke-AuditRestMethod`)
 - No telemetry or persistence
 
 See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.

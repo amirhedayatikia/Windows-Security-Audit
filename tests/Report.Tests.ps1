@@ -155,175 +155,205 @@ Describe "Get-AssessmentOverallStatus" {
     }
 }
 
-Describe "New-AuditReport Helpers - REP-01..REP-05" {
-    BeforeEach {
+Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
+    BeforeAll {
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $repoRoot 'functions\0.New-AssessmentResult.ps1')
+        . (Join-Path $repoRoot 'functions\1.Get-WindowsBuildInfo.ps1')
+        . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
+        . (Join-Path $repoRoot 'functions\3.Get-KevVulnerabilityStatus.ps1')
+        . (Join-Path $repoRoot 'functions\6.Get-WingetUpdate.ps1')
+        . (Join-Path $repoRoot 'functions\7.Test-SecurityFeature.ps1')
+        . (Join-Path $repoRoot 'functions\9.Get-PendingWindowsUpdate.ps1')
+        . (Join-Path $repoRoot 'functions\8.New-AuditReport.ps1')
+    }
 
-        $script:mockBuildInfo = [PSCustomObject]@{
-            BuildNumber  = 26100
-            UBR          = 33828
-            FullBuild    = "10.0.26100.33828"
-            OSCaption    = "Microsoft Windows 11 Home"
+    BeforeEach {
+        Mock Get-WindowsBuildInfo {
+            return [PSCustomObject]@{
+                BuildNumber    = 26100
+                UBR            = 33828
+                FullBuild      = '10.0.26100.33828'
+                FullVersion    = '10.0.26100.33828'
+                Channel        = 'Release'
+                InstallDate    = (Get-Date).AddMonths(-6)
+                LastBoot       = (Get-Date).AddDays(-1)
+                OSCaption      = 'Microsoft Windows 11 Pro'
+                Version        = '10.0.26100'
+                Edition        = 'Microsoft Windows 11 Pro'
+                Architecture   = 'x64'
+            }
         }
+        Mock Test-SecurityFeature {
+            return @(
+                (New-AssessmentResult -CheckId 'SEC-ELEV-001' -Name 'Administrator Privileges' -Status 'PASS' -Severity 'Informational' -Summary 'OK' -Reason 'r' -Evidence @('e') -Source 's' -Confidence 'High'),
+                (New-AssessmentResult -CheckId 'SEC-WD-001' -Name 'Windows Defender' -Status 'PASS' -Severity 'Informational' -Summary 'OK' -Reason 'r' -Evidence @('e') -Source 's' -Confidence 'High')
+            )
+        }
+        Mock Get-LocalSoftwareInventory {
+            return [PSCustomObject]@{
+                Inventory = @(
+                    [PSCustomObject]@{ Name = 'App1'; Version = '1.0'; Publisher = 'Pub'; Source = 'Registry'; Scope = 'Machine'; Architecture = 'x64'; Id = 'App1'; InstallLocation = 'C:\App1'; InstallDate = '20260101' }
+                )
+                Coverage = @{
+                    TotalCount        = 1
+                    AttemptedSources  = @('Registry', 'winget', 'MSIX/AppX')
+                    SuccessfulSources = @('Registry')
+                    FailedSources     = @()
+                    RegistryCount     = 1
+                    WingetCount       = 0
+                    MSIXCount         = 0
+                }
+            }
+        }
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{
+                CheckId          = 'SEC-WU-001'
+                Name             = 'Pending Windows Updates'
+                Status           = 'NOT AFFECTED'
+                Severity         = 'Informational'
+                Summary          = 'No updates'
+                Reason           = '0 updates'
+                Evidence         = @('0 updates')
+                Source           = 'WUA'
+                Timestamp        = (Get-Date).ToString('o')
+                Confidence       = 'High'
+                Items            = @()
+                Error            = $null
+                PendingReboot    = $false
+                SearchCriteria   = 'IsInstalled=0 AND IsHidden=0'
+                SearchResultCode = 2
+            }
+        }
+        Mock Get-WingetUpdate {
+            return [PSCustomObject]@{
+                Status     = 'NoUpdates'
+                Items      = @()
+                Reason     = 'No upgrades'
+                Error      = $null
+                Timestamp  = (Get-Date).ToString('o')
+                Confidence = 'High'
+                Source     = 'winget'
+            }
+        }
+        Mock Get-KevVulnerabilityStatus {
+            return @(
+                [PSCustomObject]@{
+                    CVE                      = 'CVE-2026-11111'
+                    Title                    = 'Test Patched CVE'
+                    DateAdded                = [datetime]'2026-10-01'
+                    CVSS                     = '7.8'
+                    Severity                 = 'Important'
+                    Vector                   = 'CVSS:3.1/AV:L'
+                    Ransomware               = 'Unknown'
+                    Status                   = 'PATCHED'
+                    Confidence               = 'High'
+                    FixedBuild               = '10.0.26100.30000'
+                    KB                       = 'KB5000001'
+                    InstalledUBR             = '10.0.26100.33828'
+                    AffectedProduct          = 'Windows 11'
+                    VulnerabilitySourceError = $null
+                    ProductsError            = $null
+                    AuditDate                = '2026-12-05'
+                }
+            )
+        }
+    }
 
-        $script:mockFeatures = @(
-            (New-AssessmentResult -CheckId "SEC-WD-001" -Name "Windows Defender" -Status "PASS" -Severity "Informational" -Summary "OK" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "SEC-FW-001" -Name "Windows Firewall" -Status "PASS" -Severity "Informational" -Summary "OK" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "SEC-TPM-001" -Name "TPM 2.0" -Status "REQUIRES ELEVATION" -Severity "Informational" -Summary "NE" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "SEC-BL-001" -Name "BitLocker" -Status "REQUIRES ELEVATION" -Severity "Informational" -Summary "NE" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "SEC-SB-001" -Name "Secure Boot" -Status "REQUIRES ELEVATION" -Severity "Informational" -Summary "NE" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "SEC-DE-001" -Name "Device Encryption" -Status "ERROR" -Severity "Medium" -Summary "Err" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "N/A"),
-            (New-AssessmentResult -CheckId "SEC-ELEV-001" -Name "Admin" -Status "REQUIRES ELEVATION" -Severity "Informational" -Summary "NE" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High")
-        )
+    It 'REP-01: Null build info marks audit incomplete in Markdown and JSON (never No critical findings)' {
+        Mock Get-WindowsBuildInfo { return $null }
 
-        $script:mockKevStatus = @(
-            (New-AssessmentResult -CheckId "KEV-001" -Name "CVE-2025-59230" -Status "PATCHED" -Severity "High" -Summary "Patched" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "KEV-002" -Name "CVE-2026-96951" -Status "PATCHED" -Severity "High" -Summary "Patched" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "High"),
-            (New-AssessmentResult -CheckId "KEV-003" -Name "CVE-2025-12345" -Status "UNKNOWN" -Severity "Low" -Summary "Unk" -Reason "r" -Evidence @("Test") -Source "s" -Confidence "Low")
-        )
+        $mdPath = Join-Path $TestDrive 'rep01.md'
+        $md = New-AuditReport -OutputPath $mdPath -Format Markdown
+        $md | Should -Match 'Audit incomplete'
+        $md | Should -Not -Match 'No critical findings'
 
-        $script:mockWu = @{
-            Status = "AFFECTED"
-            Items = @(
-                @{ Title = "Update 1"; KBArticle = "KB123456" }
-                @{ Title = "Update 2"; KBArticle = "KB789012" }
+        $jsonPath = Join-Path $TestDrive 'rep01.json'
+        $jsonText = New-AuditReport -OutputPath $jsonPath -Format JSON
+        $parsed = $jsonText | ConvertFrom-Json
+        $parsed.auditMetadata.auditComplete | Should -Be $false
+        $parsed.executiveSummary.overallStatus | Should -Be 'AUDIT_INCOMPLETE'
+        $parsed.auditMetadata.auditErrors.Count | Should -BeGreaterThan 0
+    }
+
+    It 'REP-02: Null security features marks audit incomplete (F-04)' {
+        Mock Test-SecurityFeature { return $null }
+
+        $data = Get-AuditData
+        $data.AuditComplete | Should -Be $false
+        $data.CollectionFailures | Should -Contain 'Security features unavailable'
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep02.md')
+        $md | Should -Match 'Audit incomplete'
+        $md | Should -Match 'Security features unavailable'
+        $md | Should -Not -Match 'No critical findings'
+    }
+
+    It 'REP-03: Null inventory or null Windows Update marks audit incomplete (F-04)' {
+        Mock Get-LocalSoftwareInventory { return $null }
+        Mock Get-PendingWindowsUpdate { return $null }
+
+        $data = Get-AuditData
+        $data.AuditComplete | Should -Be $false
+        $data.CollectionFailures | Should -Contain 'Application inventory unavailable'
+        $data.CollectionFailures | Should -Contain 'Windows Update unavailable'
+    }
+
+    It 'REP-04: MSRC API lookup errors on KEV rows mark audit incomplete (R3-03)' {
+        Mock Get-KevVulnerabilityStatus {
+            return @(
+                [PSCustomObject]@{
+                    CVE                      = 'CVE-2026-99999'
+                    Title                    = 'Failed Lookup CVE'
+                    DateAdded                = [datetime]'2026-10-01'
+                    CVSS                     = 'N/A'
+                    Severity                 = 'Unknown'
+                    Vector                   = ''
+                    Ransomware               = 'Unknown'
+                    Status                   = 'UNKNOWN'
+                    Confidence               = 'Low'
+                    FixedBuild               = 'N/A'
+                    KB                       = 'N/A'
+                    InstalledUBR             = '10.0.26100.33828'
+                    AffectedProduct          = 'Windows 11'
+                    VulnerabilitySourceError = 'MSRC SUG API lookup error: Connection timed out'
+                    ProductsError            = $null
+                    AuditDate                = '2026-12-05'
+                }
             )
         }
 
-        $script:mockUpdates = @{
-            Status = "UpdatesAvailable"
-            Items = @(
-                @{ Name = "Package1"; InstalledVersion = "1.0"; AvailableVersion = "2.0" }
-            )
-        }
+        $data = Get-AuditData
+        $data.AuditComplete | Should -Be $false
+        ($data.CollectionFailures -join '; ') | Should -Match 'MSRC SUG API lookup failed'
     }
 
-    It 'REP-01: Counting logic - any collector failure forces audit incomplete' {
-        $features = $script:mockFeatures.Clone()
-        $features[0].Status = "ERROR"
-        $features[0].Error = "Test error"
+    It 'REP-05: Windows Update NOT AFFECTED does not inflate KEV Not Affected counter' {
+        $data = Get-AuditData
+        $countResult = Get-AuditCount -Data $data
 
-        $counts = @{
-            PASS                    = 0
-            FAIL                    = 0
-            ERROR                   = 0
-            UNKNOWN                 = 0
-            'NOT APPLICABLE'        = 0
-            'REQUIRES ELEVATION'    = 0
-            'NOT ASSESSED'          = 0
-            PATCHED                 = 0
-            VULNERABLE              = 0
-            'NOT AFFECTED'          = 0
-            KEV_PATCHED             = 0
-            KEV_VULNERABLE          = 0
-            KEV_NOT_AFFECTED        = 0
-            KEV_UNKNOWN             = 0
-            PendingWindowsUpdates   = 0
-            AvailableWingetUpdates  = 0
-            KEVError                = 0
-        }
-
-        # Simulate error
-        $auditComplete = $true
-        if ($features) {
-            foreach ($f in $features) {
-                if ($counts.ContainsKey($f.Status)) { $counts[$f.Status]++ }
-            }
-        }
-        # Force audit incomplete due to error
-        $auditComplete = $false
-
-        $auditComplete | Should -Be $false
+        $countResult.Counts.KEV_NOT_AFFECTED | Should -Be 0
+        $countResult.Counts['NOT AFFECTED'] | Should -Be 0
+        $countResult.Counts.KEV_PATCHED | Should -Be 1
     }
 
-    It 'REP-02: KEV counters separate from security check counters' {
-        $counts = @{
-            PASS                    = 0
-            FAIL                    = 0
-            ERROR                   = 0
-            UNKNOWN                 = 0
-            'NOT APPLICABLE'        = 0
-            'REQUIRES ELEVATION'    = 0
-            'NOT ASSESSED'          = 0
-            PATCHED                 = 0
-            VULNERABLE              = 0
-            'NOT AFFECTED'          = 0
-            KEV_PATCHED             = 0
-            KEV_VULNERABLE          = 0
-            KEV_NOT_AFFECTED        = 0
-            KEV_UNKNOWN             = 0
-            PendingWindowsUpdates   = 0
-            AvailableWingetUpdates  = 0
-            KEVError                = 0
-        }
+    It 'REP-06: Clean mocked audit produces AuditComplete=true and No critical findings' {
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep06.md')
+        $md | Should -Match 'No critical findings'
+        $md | Should -Match 'CVE-2026-11111'
+        $md | Should -Match 'PATCHED'
 
-        # Count KEV statuses
-        if ($script:mockKevStatus) {
-            foreach ($k in $script:mockKevStatus) {
-                if ($k.Status -like 'PATCHED*') { $counts.KEV_PATCHED++; $counts.PATCHED++ }
-                elseif ($k.Status -like 'VULNERABLE*') { $counts.KEV_VULNERABLE++; $counts.VULNERABLE++ }
-                elseif ($k.Status -eq 'NOT AFFECTED') { $counts.KEV_NOT_AFFECTED++; $counts['NOT AFFECTED']++ }
-                elseif ($k.Status -eq 'UNKNOWN') { $counts.KEV_UNKNOWN++ }
-            }
-        }
-
-        $counts.KEV_PATCHED | Should -Be 2
-        $counts.KEV_VULNERABLE | Should -Be 0
-        $counts.KEV_NOT_AFFECTED | Should -Be 0
-        $counts.KEV_UNKNOWN | Should -Be 1
+        $last = Get-LastAuditResult
+        $last.AuditComplete | Should -Be $true
+        $last.CriticalIssues | Should -Be 0
     }
 
-    It 'REP-03: Security check UNKNOWN counted separately from KEV UNKNOWN in scoring' {
-        $counts = @{
-            FAIL = 0
-            VULNERABLE = 0
-            ERROR = 0
-            UNKNOWN = 1  # 1 KEV UNKNOWN
-            KEV_UNKNOWN = 1
-            'REQUIRES ELEVATION' = 0
-            PATCHED = 2
-            'NOT AFFECTED' = 0
-        }
+    It 'REP-07: KEV feed exception produces KEV assessment ERROR and Audit incomplete' {
+        Mock Get-KevVulnerabilityStatus { throw 'Feed download failed' }
 
-        # Security check UNKNOWN = total UNKNOWN - KEV_UNKNOWN
-        $securityUnknown = $counts.UNKNOWN - $counts.KEV_UNKNOWN
-        $securityUnknown | Should -Be 0
-
-        # Deductions should only apply to securityUnknown
-        $deduction = $securityUnknown * 5
-        $deduction | Should -Be 0
-    }
-
-    It 'REP-04: KEV NOT AFFECTED from Windows Update does not increment KEV counters' {
-        $counts = @{
-            'NOT AFFECTED' = 0
-            KEV_NOT_AFFECTED = 0
-        }
-
-        # Windows Update returns NOT AFFECTED - increments general but not KEV
-        $counts['NOT AFFECTED']++
-        # KEV_NOT_AFFECTED stays 0
-
-        $counts.KEV_NOT_AFFECTED | Should -Be 0
-        $counts['NOT AFFECTED'] | Should -Be 1
-    }
-
-    It 'REP-05: Security check UNKNOWN is counted separately from KEV UNKNOWN' {
-        $counts = @{
-            UNKNOWN = 0
-            KEV_UNKNOWN = 0
-        }
-
-        # Add security check UNKNOWN
-        $counts.UNKNOWN++
-
-        # KEV_UNKNOWN remains 0
-        $counts.UNKNOWN | Should -Be 1
-        $counts.KEV_UNKNOWN | Should -Be 0
-
-        # Security unknown for scoring
-        $securityUnknown = $counts.UNKNOWN - $counts.KEV_UNKNOWN
-        $securityUnknown | Should -Be 1
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep07.md')
+        $md | Should -Match 'Audit incomplete'
+        $md | Should -Match 'KEV assessment: ERROR'
+        $md | Should -Not -Match 'No critical findings'
     }
 }

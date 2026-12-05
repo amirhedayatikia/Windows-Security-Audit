@@ -14,30 +14,30 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
         # Dot-source the function under test (includes wrapper functions)
         $repoRoot = Split-Path -Parent $PSScriptRoot
         . (Join-Path $repoRoot 'functions\2.Get-LocalSoftwareInventory.ps1')
-    }
 
-    # Helper to build a fake registry uninstall item
-    function global:New-RegItem {
-        param([string]$Id, [string]$Name, [string]$Version, [string]$Publisher, [string]$Scope, [string]$Arch, [string]$Path)
-        [PSCustomObject]@{
-            PSChildName      = $Id
-            DisplayName      = $Name
-            DisplayVersion   = $Version
-            Publisher        = $Publisher
-            InstallLocation  = "C:\Program Files\$Name"
-            InstallDate      = '20260101'
-            PSPath           = $Path
-            SourcePath       = $Path
+        # Helper to build a fake registry uninstall item (scoped to Describe, not global)
+        function New-RegItem {
+            param([string]$Id, [string]$Name, [string]$Version, [string]$Publisher, [string]$Scope, [string]$Arch, [string]$Path)
+            [PSCustomObject]@{
+                PSChildName      = $Id
+                DisplayName      = $Name
+                DisplayVersion   = $Version
+                Publisher        = $Publisher
+                InstallLocation  = "C:\Program Files\$Name"
+                InstallDate      = '20260101'
+                PSPath           = $Path
+                SourcePath       = $Path
+            }
         }
     }
 
     It 'Deduplicates by (Id, Scope, Architecture) - same Id+scope+arch appears once' {
-        $pathHKLM  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1'
-        $pathHKLMx = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1'
+        $pathHKLM1 = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1'
+        $pathHKLM2 = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestApp.1_dup'
 
         $mockRegistryItems = @(
-            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM),
-            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLMx)
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM1),
+            (New-RegItem -Id 'TestApp.1' -Name 'Test App' -Version '1.0.0' -Publisher 'Pub' -Scope 'Machine' -Arch 'x64' -Path $pathHKLM2)
         )
 
         Mock Get-LocalSoftwareInventoryRegistry {
@@ -130,7 +130,11 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
             $prefix = $path -replace '\*$', ''
             $mockRegistryItems | Where-Object { $_.SourcePath -like "${prefix}*" }
         }
-        Mock Get-LocalSoftwareInventoryWinget   { $mockWingetOutput }
+        Mock Get-LocalSoftwareInventoryWinget {
+            param($Scope)
+            if ($Scope -eq 'user') { return $mockWingetOutput }
+            return @()
+        }
         Mock Get-LocalSoftwareInventoryAppx     { $mockAppxPackages }
 
         $result = Get-LocalSoftwareInventory
@@ -161,21 +165,26 @@ Describe "Get-LocalSoftwareInventory - F-15 Inventory Dedupe/Failures" {
         $result.Coverage.AttemptedSources | Should -Be @('Registry', 'winget', 'MSIX/AppX')
     }
 
-    It 'Gracefully degrades when a source fails - other sources still return results' {
+    It 'Gracefully degrades when a source fails - records FailedSources and keeps other sources' {
         Mock Get-LocalSoftwareInventoryRegistry { throw 'Registry access denied' }
         Mock Get-LocalSoftwareInventoryWinget   {
-            @(
-                "Name             Id               Version Available Source",
-                "-----------------------------------------------------------",
-                "Winget App       Winget.App       1.0     2.0       winget"
-            )
+            param($Scope)
+            if ($Scope -eq 'user') {
+                return @(
+                    "Name             Id               Version Available Source",
+                    "-----------------------------------------------------------",
+                    "Winget App       Winget.App       1.0     2.0       winget"
+                )
+            }
+            return @()
         }
         Mock Get-LocalSoftwareInventoryAppx     { @() }
 
         $result = Get-LocalSoftwareInventory
         $result.Inventory.Count | Should -BeGreaterThan 0
-        $result.Coverage.RegistryCount | Should -BeGreaterThanOrEqual 0
+        $result.Coverage.RegistryCount | Should -Be 0
         $result.Coverage.WingetCount   | Should -Be 1
+        $result.Coverage.FailedSources | Should -Contain 'Registry'
     }
 
     It 'Items with no Id are included as-is (never dropped)' {

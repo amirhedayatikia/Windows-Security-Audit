@@ -537,4 +537,114 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $patched.Count | Should -Be 1
         $patched[0].Ransomware | Should -Be "Known"
     }
+
+    It 'KEV-11 (R3-05a): Selects the MAXIMUM fixed build across products/KB articles for the build line' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-55555"
+                    vulnerabilityName          = "Multi-KB Windows Vulnerability"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-14"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugResponse = @{
+            value = @(
+                @{
+                    product    = "Windows 11 Version 24H2 for x64-based Systems"
+                    isAffected = $true
+                    baseScore  = 8.8
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5060001"; fixedBuildNumber = "10.0.26100.30000" },
+                        @{ articleName = "5060002"; fixedBuildNumber = "10.0.26100.35000" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*affectedProduct*") { return $script:mockSugResponse }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $mockBuildInfo = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result.Count | Should -Be 1
+        $result[0].Status | Should -Be 'VULNERABLE'
+        $result[0].FixedBuild | Should -Be '10.0.26100.35000'
+        $result[0].KB | Should -Be 'KB5060002'
+    }
+
+    It 'KEV-12 (R3-05d): Follows @odata.nextLink pagination in MSRC SUG responses' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-66666"
+                    vulnerabilityName          = "Paginated Windows Vulnerability"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-14"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:page1 = @{
+            value              = @(
+                @{ product = "Windows 10 Version 22H2"; isAffected = $true; kbArticles = @() }
+            )
+            '@odata.nextLink'  = 'https://api.msrc.microsoft.com/sug/v2.0/en-US/affectedProduct?page=2'
+        }
+        $script:page2 = @{
+            value = @(
+                @{
+                    product    = "Windows 11 Version 24H2"
+                    isAffected = $true
+                    baseScore  = 7.8
+                    severity   = "Important"
+                    kbArticles = @(
+                        @{ articleName = "5069999"; fixedBuildNumber = "10.0.26100.33000" }
+                    )
+                }
+            )
+        }
+
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevFeed }
+            elseif ($Uri -like "*page=2*") { return $script:page2 }
+            elseif ($Uri -like "*affectedProduct*") { return $script:page1 }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $mockBuildInfo = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result.Count | Should -Be 1
+        $result[0].Status | Should -Be 'PATCHED'
+        $result[0].KB | Should -Be 'KB5069999'
+    }
+
+    It 'KEV-13 (R3-04): Throws when BuildInfo is missing UBR (never silently defaults to 0)' {
+        $script:mockKevFeed = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-77777"
+                    vulnerabilityName          = "Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = "2026-10-14"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod { return $script:mockKevFeed }
+
+        $badBuild = [PSCustomObject]@{ BuildNumber = 26100; UBR = $null; FullBuild = "10.0.26100" }
+        { Get-KevVulnerabilityStatus -BuildInfo $badBuild -LookbackMonths 0 } | Should -Throw
+    }
 }

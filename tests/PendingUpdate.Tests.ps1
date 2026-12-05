@@ -140,5 +140,14 @@ Describe "Get-PendingWindowsUpdate - F-18 Reboot Pending" {
 
         $result = Get-PendingWindowsUpdate
         $result.PendingReboot | Should -Be $true
+        $result.Status | Should -Be 'AFFECTED'
+    }
+
+    It 'Returns REQUIRES ELEVATION on access denied error (F-18)' {
+        Mock Get-WindowsUpdateSession { throw 'Access denied creating COM session' }
+
+        $result = Get-PendingWindowsUpdate
+        $result.Status | Should -Be 'REQUIRES ELEVATION'
+        $result.Error | Should -Not -BeNullOrEmpty
     }
 }
