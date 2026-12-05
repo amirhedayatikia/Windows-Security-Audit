@@ -71,6 +71,23 @@ Describe "ConvertFrom-WingetUpgradeOutput" {
         $result = ConvertFrom-WingetUpgradeOutput -Output $output -Stderr $null -ExitCode 0
         $result.Status | Should -Be "ParseError"
     }
+
+    It 'Strips CR spinner prefixes and parses 4-column --source winget output' {
+        $output = @(
+            "   - \ | / `rName          Id                      Version Available",
+            "-------------------------------------------------------",
+            "Cherry Studio kangfenmao.CherryStudio 2.2.3   2.2.6",
+            "GitHub CLI    GitHub.cli              2.106.0 2.106.1",
+            "2 upgrades available."
+        )
+        $result = ConvertFrom-WingetUpgradeOutput -Output $output -Stderr $null -ExitCode 0
+        $result.Status | Should -Be "UpdatesAvailable"
+        $result.Items.Count | Should -Be 2
+        $result.Items[0].Name | Should -Be "Cherry Studio"
+        $result.Items[0].Id | Should -Be "kangfenmao.CherryStudio"
+        $result.Items[0].InstalledVersion | Should -Be "2.2.3"
+        $result.Items[0].AvailableVersion | Should -Be "2.2.6"
+    }
 }
 
 Describe "Get-WingetUpdate availability check" {

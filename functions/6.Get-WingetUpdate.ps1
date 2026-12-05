@@ -27,6 +27,8 @@ function Invoke-WingetProcess {
             -NoNewWindow -PassThru `
             -RedirectStandardOutput $outputFile `
             -RedirectStandardError $errorFile 2>$null
+        # Access Handle before WaitForExit so ExitCode is populated in PS 5.1
+        $null = $process.Handle
         if (-not $process.WaitForExit(120000)) {
             try { $process.Kill() } catch { Write-Verbose "Failed to kill timed-out winget process: $($_.Exception.Message)" }
             Remove-Item $outputFile -ErrorAction SilentlyContinue
@@ -115,10 +117,9 @@ function ConvertFrom-WingetUpgradeOutput {
         }
     }
 
-    # winget outputs "No installed package found matching input criteria." when
-    # there are no upgradeable packages in the current scope/source. Treat this
-    # as a successful zero-update scan, not a parse error.
-    if ($Output -match 'No installed package found matching input criteria') {
+    # winget outputs "No installed package found matching input criteria." or
+    # "No applicable update found." when there are no upgradeable packages.
+    if ($Output -match 'No installed package found matching input criteria|No applicable update found') {
         return [PSCustomObject]@{
             Status         = 'NoUpdates'
             Items          = @()
@@ -147,13 +148,15 @@ function ConvertFrom-WingetUpgradeOutput {
 
     # Check data rows for explicit source failure messages (exclude header and separator).
     # $Output may be a string (from Get-Content -Raw) or an array (from tests).
+    # Strip progress spinner prefixes before carriage returns (\r) on each line.
     if ($Output -is [array]) {
-        $outputLines = $Output
+        $rawLines = $Output
     } elseif ($Output) {
-        $outputLines = $Output -split "`n"
+        $rawLines = $Output -split "`r?`n"
     } else {
-        $outputLines = @()
+        $rawLines = @()
     }
+    $outputLines = @($rawLines | ForEach-Object { (([string]$_).TrimEnd("`r") -split "`r")[-1] })
     $dataRows = $outputLines | Where-Object { $_ -notmatch '^\s*Name\s+Id\s+Version\s+Available' -and $_ -notmatch '^[-\s]*$' }
     if ($dataRows -and ($dataRows -match 'source|network|unavailable|error')) {
         return [PSCustomObject]@{
@@ -202,30 +205,54 @@ function ConvertFrom-WingetUpgradeOutput {
         }
     }
 
+    $hasSourceCol = ($header -match '\bSource\b')
+    $minTokens = if ($hasSourceCol) { 5 } else { 4 }
+
     $results = @()
     $anyDataRow = $false
     for ($i = $headerIndex + 1; $i -lt $outputLines.Count; $i++) {
         $line = $outputLines[$i]
         if (-not $line -or $line -match '^[-\s]*$') { continue }
-
-        # Skip the separator line (e.g., "-----------------------------------------------------------")
-        if ($line -match '^[-\s]*$') { continue }
+        # Skip trailing summary lines such as "3 upgrades available."
+        if ($line -match '^\s*\d+\s+upgrades?\s+available\.?\s*$') { continue }
 
         $anyDataRow = $true
 
         # winget pads columns with spaces. Column names contain no spaces, but
         # package names (the first column) can contain spaces. Split on runs of
-        # two or more spaces, then take the last four tokens as Id, Version,
-        # Available, Source. Everything before them is the package name.
+        # two or more spaces. With --source winget, Source column is omitted (4 cols).
         $tokens = $line -split '\s{2,}'
-        $tokens = $tokens | Where-Object { $_ -ne '' }
+        $tokens = @($tokens | Where-Object { $_ -ne '' })
 
-        if ($tokens.Count -lt 4) { continue }
-
-        $available = $tokens[-2]
-        $version   = $tokens[-3]
-        $id        = $tokens[-4]
-        $name      = $tokens[0..($tokens.Count - 5)] -join ' '
+        if ($tokens.Count -ge $minTokens) {
+            if ($hasSourceCol) {
+                $available = $tokens[-2]
+                $version   = $tokens[-3]
+                $id        = $tokens[-4]
+                $name      = $tokens[0..($tokens.Count - 5)] -join ' '
+            } else {
+                $available = $tokens[-1]
+                $version   = $tokens[-2]
+                $id        = $tokens[-3]
+                $name      = $tokens[0..($tokens.Count - 4)] -join ' '
+            }
+        } else {
+            # Fallback to fixed-width header column positions when adjacent columns are separated by a single space
+            $namePos  = $header.IndexOf('Name')
+            $idPos    = $header.IndexOf('Id')
+            $verPos   = $header.IndexOf('Version')
+            $availPos = $header.IndexOf('Available')
+            $srcPos   = $header.IndexOf('Source')
+            if ($namePos -lt 0 -or $idPos -le $namePos -or $verPos -le $idPos -or $availPos -le $verPos -or $line.Length -le $availPos) { continue }
+            $name      = $line.Substring($namePos, $idPos - $namePos).Trim()
+            $id        = $line.Substring($idPos, $verPos - $idPos).Trim()
+            $version   = $line.Substring($verPos, $availPos - $verPos).Trim()
+            $available = if ($srcPos -gt $availPos -and $line.Length -gt $availPos) {
+                $line.Substring($availPos, [math]::Min($srcPos - $availPos, $line.Length - $availPos)).Trim()
+            } else {
+                $line.Substring($availPos).Trim()
+            }
+        }
         # $source not used; Source column is hardcoded to 'winget'
 
         if (-not $id -or -not $version -or -not $available) { continue }
