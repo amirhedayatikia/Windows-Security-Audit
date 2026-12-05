@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Install PSScriptAnalyzer and Pester 6.2.0
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module -Name PSScriptAnalyzer -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
+          }
+          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -eq [version]'6.2.0' })) {
+            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
+          }
+
+      - name: Release Gate - Lint & Unit Tests
+        shell: pwsh
+        run: |
+          Import-Module PSScriptAnalyzer -ErrorAction Stop
+          $lint = @(Invoke-ScriptAnalyzer -Path win11-cve-audit.psm1 -Severity Error,Warning) +
+                  @(Invoke-ScriptAnalyzer -Path functions -Recurse -Severity Error,Warning)
+          if ($lint.Count -gt 0) {
+            $lint | Format-Table RuleName, Severity, ScriptName, Line, Message -AutoSize
+            throw "Release gate failed: $($lint.Count) PSScriptAnalyzer issue(s)"
+          }
+          .\run-tests.ps1 -Output Normal
+
+      - name: Package Portable Release ZIP and SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $stageRoot = Join-Path $env:RUNNER_TEMP "release-stage"
+          $pkgDir = Join-Path $stageRoot "win11-cve-audit"
+          $outDir = Join-Path $env:RUNNER_TEMP "release-out"
+          New-Item -ItemType Directory -Path $pkgDir, (Join-Path $pkgDir "functions"), $outDir -Force | Out-Null
+
+          foreach ($file in @('win11-cve-audit.ps1', 'win11-cve-audit.psm1', 'win11-cve-audit.psd1', 'README.md', 'LICENSE', 'SECURITY.md', 'CHANGELOG.md')) {
+            if (Test-Path $file) {
+              Copy-Item -LiteralPath $file -Destination $pkgDir -Force
+            }
+          }
+          Copy-Item -Path "functions\*.ps1" -Destination (Join-Path $pkgDir "functions") -Force
+
+          $zipName = "win11-cve-audit-$tag.zip"
+          $zipPath = Join-Path $outDir $zipName
+          Compress-Archive -Path $pkgDir -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsPath = Join-Path $outDir "SHA256SUMS.txt"
+          Set-Content -Path $sumsPath -Value "$hash  $zipName" -Encoding Ascii
+
+          Write-Output "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Output "SUMS_PATH=$sumsPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Packaged $zipName (SHA256: $hash)"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $isPrerelease = ($tag -match '-')
+          $argsList = @(
+            'release', 'create', $tag,
+            $env:ZIP_PATH,
+            $env:SUMS_PATH,
+            '--title', "Windows Security Audit $tag",
+            '--generate-notes'
+          )
+          if ($isPrerelease) {
+            $argsList += '--prerelease'
+          }
+          & gh @argsList
+          if ($LASTEXITCODE -ne 0) {
+            throw "gh release create failed with exit code $LASTEXITCODE"
+          }
