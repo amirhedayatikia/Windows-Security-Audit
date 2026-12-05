@@ -101,8 +101,7 @@ Windows-Security-Audit/
 │   ├── 8.New-AuditReport.ps1
 │   ├── 9.Get-PendingWindowsUpdate.ps1
 │   ├── 10.Get-SupportLifecycleStatus.ps1
-│   ├── 11.Get-ReleaseChannelStatus.ps1
-│   └── 12.Get-WingetUpdateStructured.ps1
+│   └── 11.Get-ReleaseChannelStatus.ps1
 ├── .github/workflows/       # CI/CD validation
 ├── SECURITY.md
 └── README.md

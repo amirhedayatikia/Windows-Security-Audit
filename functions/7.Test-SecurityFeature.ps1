@@ -141,29 +141,18 @@ function Get-SecurityFeatureConnectionProfile {
     @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)
 }
 
-function Test-SecurityFeature {
+function Get-ElevationAssessment {
     <#
     .SYNOPSIS
-        Checks Windows security feature status with evidence-based verdicts.
-
-    .DESCRIPTION
-        Assesses Administrator Privileges, BitLocker, Device Encryption (Home),
-        Secure Boot, TPM 2.0, Windows Defender, and Windows Firewall.
-        Returns standardized assessment objects created via New-AssessmentResult.
-
-    .OUTPUTS
-        Array of PSCustomObject with CheckId, Name, Status, Severity, Summary, Reason,
-        Evidence, Source, Timestamp, Confidence, Items, Error
+        Returns the Administrator Privileges assessment (SEC-ELEV-001).
     #>
     [CmdletBinding()]
-    param()
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin
+    )
 
-    $results = [System.Collections.Generic.List[object]]::new()
-
-    # --- 0. Elevation check ---
-    $isAdmin = [bool](Test-SecurityFeatureIsAdmin)
-    if (-not $isAdmin) {
-        $results.Add((New-AssessmentResult `
+    if (-not $IsAdmin) {
+        return (New-AssessmentResult `
             -CheckId "SEC-ELEV-001" `
             -Name "Administrator Privileges" `
             -Status "REQUIRES ELEVATION" `
@@ -172,23 +161,33 @@ function Test-SecurityFeature {
             -Reason "BitLocker, TPM, and Secure Boot assessments require elevated rights. Run PowerShell as Administrator for complete results." `
             -Evidence @("Current user is not in Administrators group") `
             -Source "WindowsPrincipal.IsInRole" `
-            -Confidence "High"))
-    } else {
-        $results.Add((New-AssessmentResult `
-            -CheckId "SEC-ELEV-001" `
-            -Name "Administrator Privileges" `
-            -Status "PASS" `
-            -Severity "Informational" `
-            -Summary "Audit is running with administrator privileges" `
-            -Reason "Elevated context detected; all security checks can query full system state" `
-            -Evidence @("Current user is in Administrators group") `
-            -Source "WindowsPrincipal.IsInRole" `
-            -Confidence "High"))
+            -Confidence "High")
     }
 
-    # --- 1. BitLocker ---
-    if (-not $isAdmin) {
-        $results.Add((New-AssessmentResult `
+    return (New-AssessmentResult `
+        -CheckId "SEC-ELEV-001" `
+        -Name "Administrator Privileges" `
+        -Status "PASS" `
+        -Severity "Informational" `
+        -Summary "Audit is running with administrator privileges" `
+        -Reason "Elevated context detected; all security checks can query full system state" `
+        -Evidence @("Current user is in Administrators group") `
+        -Source "WindowsPrincipal.IsInRole" `
+        -Confidence "High")
+}
+
+function Get-BitLockerAssessment {
+    <#
+    .SYNOPSIS
+        Assesses BitLocker encryption on the system volume (SEC-BL-001).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin
+    )
+
+    if (-not $IsAdmin) {
+        return (New-AssessmentResult `
             -CheckId "SEC-BL-001" `
             -Name "BitLocker System Volume" `
             -Status "REQUIRES ELEVATION" `
@@ -197,120 +196,130 @@ function Test-SecurityFeature {
             -Reason "Get-BitLockerVolume requires elevated rights to query encryption status" `
             -Evidence @("Audit not running as Administrator") `
             -Source "Get-BitLockerVolume (skipped)" `
-            -Confidence "High"))
-    } else {
-        try {
-            $bl = Get-SecurityFeatureBitLockerVolume -MountPoint $env:SystemDrive
-            $blItem = [PSCustomObject]@{
-                Volume           = $env:SystemDrive
-                ProtectionStatus = $bl.ProtectionStatus
-                VolumeStatus     = $bl.VolumeStatus
-                EncryptionMethod = $bl.EncryptionMethod
-                KeyProtector     = $bl.KeyProtector
-            }
-
-            if ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyEncrypted") {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "PASS" `
-                    -Severity "Informational" `
-                    -Summary "System volume is encrypted and protected" `
-                    -Reason "BitLocker ProtectionStatus is On and VolumeStatus is FullyEncrypted" `
-                    -Evidence @("ProtectionStatus: On", "VolumeStatus: FullyEncrypted", "EncryptionMethod: $($bl.EncryptionMethod)", "VolumeType: $($bl.VolumeType)") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "High" `
-                    -Items @($blItem)))
-            } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "EncryptionInProgress") {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "BitLocker encryption in progress" `
-                    -Reason "EncryptionInProgress; volume is not yet fully encrypted" `
-                    -Evidence @("ProtectionStatus: On", "VolumeStatus: EncryptionInProgress", "EncryptionMethod: $($bl.EncryptionMethod)") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "High" `
-                    -Items @($blItem)))
-            } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyDecrypted") {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "System volume is decrypted (not encrypted)" `
-                    -Reason "VolumeStatus is FullyDecrypted; system volume is not encrypted" `
-                    -Evidence @("ProtectionStatus: On", "VolumeStatus: FullyDecrypted") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "High" `
-                    -Items @($blItem)))
-            } elseif ($bl.ProtectionStatus -eq "Off") {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "BitLocker is off (not protecting the volume)" `
-                    -Reason "BitLocker ProtectionStatus is Off" `
-                    -Evidence @("ProtectionStatus: Off", "VolumeStatus: $($bl.VolumeStatus)") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "High" `
-                    -Items @($blItem)))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "UNKNOWN" `
-                    -Severity "Medium" `
-                    -Summary "BitLocker status indeterminate" `
-                    -Reason "ProtectionStatus=$($bl.ProtectionStatus), VolumeStatus=$($bl.VolumeStatus)" `
-                    -Evidence @("ProtectionStatus: $($bl.ProtectionStatus)", "VolumeStatus: $($bl.VolumeStatus)") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "Low" `
-                    -Items @($blItem)))
-            }
-        } catch {
-            $ex = $_.Exception
-            $errMsg = $ex.Message
-            $isAccessDenied = ($ex -is [System.UnauthorizedAccessException]) -or
-                ($errMsg -match "access denied|privilege|unauthorized|elevated") -or
-                ($ex -is [System.Management.Automation.CmdletInvocationException] -and
-                 $ex.TargetObject -is [System.Management.Automation.ErrorRecord] -and
-                 $ex.TargetObject.Exception -is [System.UnauthorizedAccessException])
-
-            if ($isAccessDenied) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "REQUIRES ELEVATION" `
-                    -Severity "Informational" `
-                    -Summary "BitLocker assessment requires administrator privileges" `
-                    -Reason "Get-BitLockerVolume access denied: $errMsg" `
-                    -Evidence @("Current user is not in Administrators group") `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "High"))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-BL-001" `
-                    -Name "BitLocker System Volume" `
-                    -Status "ERROR" `
-                    -Severity "Medium" `
-                    -Summary "Unable to query BitLocker status" `
-                    -Reason "Get-BitLockerVolume failed: $errMsg" `
-                    -Evidence @($errMsg) `
-                    -Source "Get-BitLockerVolume" `
-                    -Confidence "N/A" `
-                    -SourceError $errMsg))
-            }
-        }
+            -Confidence "High")
     }
 
-    # --- 1b. Device Encryption (Windows Home / BitLocker alternative) ---
+    try {
+        $bl = Get-SecurityFeatureBitLockerVolume -MountPoint $env:SystemDrive
+        $blItem = [PSCustomObject]@{
+            Volume           = $env:SystemDrive
+            ProtectionStatus = $bl.ProtectionStatus
+            VolumeStatus     = $bl.VolumeStatus
+            EncryptionMethod = $bl.EncryptionMethod
+            KeyProtector     = $bl.KeyProtector
+        }
+
+        if ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyEncrypted") {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "PASS" `
+                -Severity "Informational" `
+                -Summary "System volume is encrypted and protected" `
+                -Reason "BitLocker ProtectionStatus is On and VolumeStatus is FullyEncrypted" `
+                -Evidence @("ProtectionStatus: On", "VolumeStatus: FullyEncrypted", "EncryptionMethod: $($bl.EncryptionMethod)", "VolumeType: $($bl.VolumeType)") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "High" `
+                -Items @($blItem))
+        } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "EncryptionInProgress") {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "FAIL" `
+                -Severity "High" `
+                -Summary "BitLocker encryption in progress" `
+                -Reason "EncryptionInProgress; volume is not yet fully encrypted" `
+                -Evidence @("ProtectionStatus: On", "VolumeStatus: EncryptionInProgress", "EncryptionMethod: $($bl.EncryptionMethod)") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "High" `
+                -Items @($blItem))
+        } elseif ($bl.ProtectionStatus -eq "On" -and $bl.VolumeStatus -eq "FullyDecrypted") {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "FAIL" `
+                -Severity "High" `
+                -Summary "System volume is decrypted (not encrypted)" `
+                -Reason "VolumeStatus is FullyDecrypted; system volume is not encrypted" `
+                -Evidence @("ProtectionStatus: On", "VolumeStatus: FullyDecrypted") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "High" `
+                -Items @($blItem))
+        } elseif ($bl.ProtectionStatus -eq "Off") {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "FAIL" `
+                -Severity "High" `
+                -Summary "BitLocker is off (not protecting the volume)" `
+                -Reason "BitLocker ProtectionStatus is Off" `
+                -Evidence @("ProtectionStatus: Off", "VolumeStatus: $($bl.VolumeStatus)") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "High" `
+                -Items @($blItem))
+        } else {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "UNKNOWN" `
+                -Severity "Medium" `
+                -Summary "BitLocker status indeterminate" `
+                -Reason "ProtectionStatus=$($bl.ProtectionStatus), VolumeStatus=$($bl.VolumeStatus)" `
+                -Evidence @("ProtectionStatus: $($bl.ProtectionStatus)", "VolumeStatus: $($bl.VolumeStatus)") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "Low" `
+                -Items @($blItem))
+        }
+    } catch {
+        $ex = $_.Exception
+        $errMsg = $ex.Message
+        $isAccessDenied = ($ex -is [System.UnauthorizedAccessException]) -or
+            ($errMsg -match "access denied|privilege|unauthorized|elevated") -or
+            ($ex -is [System.Management.Automation.CmdletInvocationException] -and
+             $ex.TargetObject -is [System.Management.Automation.ErrorRecord] -and
+             $ex.TargetObject.Exception -is [System.UnauthorizedAccessException])
+
+        if ($isAccessDenied) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-BL-001" `
+                -Name "BitLocker System Volume" `
+                -Status "REQUIRES ELEVATION" `
+                -Severity "Informational" `
+                -Summary "BitLocker assessment requires administrator privileges" `
+                -Reason "Get-BitLockerVolume access denied: $errMsg" `
+                -Evidence @("Current user is not in Administrators group") `
+                -Source "Get-BitLockerVolume" `
+                -Confidence "High")
+        }
+
+        return (New-AssessmentResult `
+            -CheckId "SEC-BL-001" `
+            -Name "BitLocker System Volume" `
+            -Status "ERROR" `
+            -Severity "Medium" `
+            -Summary "Unable to query BitLocker status" `
+            -Reason "Get-BitLockerVolume failed: $errMsg" `
+            -Evidence @($errMsg) `
+            -Source "Get-BitLockerVolume" `
+            -Confidence "N/A" `
+            -SourceError $errMsg)
+    }
+}
+
+function Get-DeviceEncryptionAssessment {
+    <#
+    .SYNOPSIS
+        Assesses Windows Home Device Encryption status (SEC-DE-001).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin
+    )
+
     $os = Get-SecurityFeatureOS
     $isHome = $os -and $os.Caption -like "*Home*"
-    if ($isHome -and -not $isAdmin) {
-        $results.Add((New-AssessmentResult `
+    if ($isHome -and -not $IsAdmin) {
+        return (New-AssessmentResult `
             -CheckId "SEC-DE-001" `
             -Name "Device Encryption" `
             -Status "REQUIRES ELEVATION" `
@@ -319,7 +328,7 @@ function Test-SecurityFeature {
             -Reason "Win32_EncryptableVolume requires elevated rights to query Device Encryption state" `
             -Evidence @("Audit not running as Administrator") `
             -Source "Win32_EncryptableVolume (skipped)" `
-            -Confidence "High"))
+            -Confidence "High")
     } elseif ($isHome) {
         try {
             $devEnc = Get-SecurityFeatureEncryptableVolume
@@ -347,7 +356,7 @@ function Test-SecurityFeature {
             }
 
             if ($anyProtected) {
-                $results.Add((New-AssessmentResult `
+                return (New-AssessmentResult `
                     -CheckId "SEC-DE-001" `
                     -Name "Device Encryption" `
                     -Status "PASS" `
@@ -357,9 +366,9 @@ function Test-SecurityFeature {
                     -Evidence @("Device Encryption active on Windows Home edition") `
                     -Source "Win32_EncryptableVolume (root\CIMV2\Security\MicrosoftVolumeEncryption)" `
                     -Confidence "High" `
-                    -Items $volItems))
+                    -Items $volItems)
             } elseif (-not $anyStatusRead -and $encVolumes.Count -gt 0) {
-                $results.Add((New-AssessmentResult `
+                return (New-AssessmentResult `
                     -CheckId "SEC-DE-001" `
                     -Name "Device Encryption" `
                     -Status "UNKNOWN" `
@@ -369,9 +378,9 @@ function Test-SecurityFeature {
                     -Evidence @("Volumes found: $($encVolumes.Count)", "GetProtectionStatus unavailable") `
                     -Source "Win32_EncryptableVolume (root\CIMV2\Security\MicrosoftVolumeEncryption)" `
                     -Confidence "Low" `
-                    -Items $volItems))
+                    -Items $volItems)
             } else {
-                $results.Add((New-AssessmentResult `
+                return (New-AssessmentResult `
                     -CheckId "SEC-DE-001" `
                     -Name "Device Encryption" `
                     -Status "FAIL" `
@@ -381,12 +390,12 @@ function Test-SecurityFeature {
                     -Evidence @("Device Encryption not active on any volume") `
                     -Source "Win32_EncryptableVolume (root\CIMV2\Security\MicrosoftVolumeEncryption)" `
                     -Confidence "High" `
-                    -Items $volItems))
+                    -Items $volItems)
             }
         } catch {
             $errMsg = $_.Exception.Message
             if ($_.Exception -is [System.UnauthorizedAccessException] -or $errMsg -match "access denied|privilege|unauthorized|elevated") {
-                $results.Add((New-AssessmentResult `
+                return (New-AssessmentResult `
                     -CheckId "SEC-DE-001" `
                     -Name "Device Encryption" `
                     -Status "REQUIRES ELEVATION" `
@@ -395,37 +404,47 @@ function Test-SecurityFeature {
                     -Reason "Win32_EncryptableVolume access denied: $errMsg" `
                     -Evidence @($errMsg) `
                     -Source "Win32_EncryptableVolume" `
-                    -Confidence "High"))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-DE-001" `
-                    -Name "Device Encryption" `
-                    -Status "ERROR" `
-                    -Severity "Medium" `
-                    -Summary "Unable to query Device Encryption status" `
-                    -Reason "Win32_EncryptableVolume query failed: $errMsg" `
-                    -Evidence @($errMsg) `
-                    -Source "Win32_EncryptableVolume" `
-                    -Confidence "N/A" `
-                    -SourceError $errMsg))
+                    -Confidence "High")
             }
+
+            return (New-AssessmentResult `
+                -CheckId "SEC-DE-001" `
+                -Name "Device Encryption" `
+                -Status "ERROR" `
+                -Severity "Medium" `
+                -Summary "Unable to query Device Encryption status" `
+                -Reason "Win32_EncryptableVolume query failed: $errMsg" `
+                -Evidence @($errMsg) `
+                -Source "Win32_EncryptableVolume" `
+                -Confidence "N/A" `
+                -SourceError $errMsg)
         }
-    } else {
-        $results.Add((New-AssessmentResult `
-            -CheckId "SEC-DE-001" `
-            -Name "Device Encryption" `
-            -Status "NOT APPLICABLE" `
-            -Severity "Informational" `
-            -Summary "Device Encryption check not applicable on non-Home edition" `
-            -Reason "Device Encryption is a Windows Home edition feature; BitLocker is used on Pro/Enterprise/Education" `
-            -Evidence @("OSCaption: $($os.Caption)") `
-            -Source "Win32_OperatingSystem" `
-            -Confidence "High"))
     }
 
-    # --- 2. Secure Boot ---
-    if (-not $isAdmin) {
-        $results.Add((New-AssessmentResult `
+    return (New-AssessmentResult `
+        -CheckId "SEC-DE-001" `
+        -Name "Device Encryption" `
+        -Status "NOT APPLICABLE" `
+        -Severity "Informational" `
+        -Summary "Device Encryption check not applicable on non-Home edition" `
+        -Reason "Device Encryption is a Windows Home edition feature; BitLocker is used on Pro/Enterprise/Education" `
+        -Evidence @("OSCaption: $($os.Caption)") `
+        -Source "Win32_OperatingSystem" `
+        -Confidence "High")
+}
+
+function Get-SecureBootAssessment {
+    <#
+    .SYNOPSIS
+        Assesses UEFI Secure Boot state (SEC-SB-001).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin
+    )
+
+    if (-not $IsAdmin) {
+        return (New-AssessmentResult `
             -CheckId "SEC-SB-001" `
             -Name "Secure Boot" `
             -Status "REQUIRES ELEVATION" `
@@ -434,85 +453,95 @@ function Test-SecurityFeature {
             -Reason "Confirm-SecureBootUEFI requires elevated rights to query UEFI Secure Boot state" `
             -Evidence @("Audit not running as Administrator") `
             -Source "Confirm-SecureBootUEFI (skipped)" `
-            -Confidence "High"))
-    } else {
-        try {
-            $sb = Confirm-SecurityFeatureSecureBoot
-            if ($sb) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-SB-001" `
-                    -Name "Secure Boot" `
-                    -Status "PASS" `
-                    -Severity "Informational" `
-                    -Summary "UEFI Secure Boot is enabled" `
-                    -Reason "Confirm-SecureBootUEFI returned True" `
-                    -Evidence @("SecureBoot: True") `
-                    -Source "Confirm-SecureBootUEFI" `
-                    -Confidence "High" `
-                    -Items @([PSCustomObject]@{ SecureBoot = $true })))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-SB-001" `
-                    -Name "Secure Boot" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "UEFI Secure Boot is disabled" `
-                    -Reason "Confirm-SecureBootUEFI returned False" `
-                    -Evidence @("SecureBoot: False") `
-                    -Source "Confirm-SecureBootUEFI" `
-                    -Confidence "High" `
-                    -Items @([PSCustomObject]@{ SecureBoot = $false })))
-            }
-        } catch {
-            $ex = $_.Exception
-            $errMsg = $ex.Message
-            $inner = if ($ex -is [System.Management.Automation.CmdletInvocationException] -and $ex.TargetObject -is [System.Management.Automation.ErrorRecord]) {
-                $ex.TargetObject.Exception
-            } else {
-                $ex.InnerException
-            }
-
-            if (($ex -is [System.UnauthorizedAccessException]) -or ($inner -is [System.UnauthorizedAccessException])) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-SB-001" `
-                    -Name "Secure Boot" `
-                    -Status "REQUIRES ELEVATION" `
-                    -Severity "Informational" `
-                    -Summary "Secure Boot assessment requires administrator privileges" `
-                    -Reason "Confirm-SecureBootUEFI access denied: $errMsg" `
-                    -Evidence @($errMsg) `
-                    -Source "Confirm-SecureBootUEFI" `
-                    -Confidence "High"))
-            } elseif (($ex -is [System.PlatformNotSupportedException]) -or ($inner -is [System.PlatformNotSupportedException])) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-SB-001" `
-                    -Name "Secure Boot" `
-                    -Status "NOT APPLICABLE" `
-                    -Severity "Informational" `
-                    -Summary "UEFI Secure Boot is not supported on this platform/firmware" `
-                    -Reason "Confirm-SecureBootUEFI threw PlatformNotSupportedException (legacy BIOS or unsupported firmware)" `
-                    -Evidence @($errMsg) `
-                    -Source "Confirm-SecureBootUEFI" `
-                    -Confidence "High"))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-SB-001" `
-                    -Name "Secure Boot" `
-                    -Status "ERROR" `
-                    -Severity "Medium" `
-                    -Summary "Unable to query Secure Boot status" `
-                    -Reason "Confirm-SecureBootUEFI failed: $errMsg" `
-                    -Evidence @($errMsg) `
-                    -Source "Confirm-SecureBootUEFI" `
-                    -Confidence "N/A" `
-                    -SourceError $errMsg))
-            }
-        }
+            -Confidence "High")
     }
 
-    # --- 3. TPM ---
-    if (-not $isAdmin) {
-        $results.Add((New-AssessmentResult `
+    try {
+        $sb = Confirm-SecurityFeatureSecureBoot
+        if ($sb) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-SB-001" `
+                -Name "Secure Boot" `
+                -Status "PASS" `
+                -Severity "Informational" `
+                -Summary "UEFI Secure Boot is enabled" `
+                -Reason "Confirm-SecureBootUEFI returned True" `
+                -Evidence @("SecureBoot: True") `
+                -Source "Confirm-SecureBootUEFI" `
+                -Confidence "High" `
+                -Items @([PSCustomObject]@{ SecureBoot = $true }))
+        }
+
+        return (New-AssessmentResult `
+            -CheckId "SEC-SB-001" `
+            -Name "Secure Boot" `
+            -Status "FAIL" `
+            -Severity "High" `
+            -Summary "UEFI Secure Boot is disabled" `
+            -Reason "Confirm-SecureBootUEFI returned False" `
+            -Evidence @("SecureBoot: False") `
+            -Source "Confirm-SecureBootUEFI" `
+            -Confidence "High" `
+            -Items @([PSCustomObject]@{ SecureBoot = $false }))
+    } catch {
+        $ex = $_.Exception
+        $errMsg = $ex.Message
+        $inner = if ($ex -is [System.Management.Automation.CmdletInvocationException] -and $ex.TargetObject -is [System.Management.Automation.ErrorRecord]) {
+            $ex.TargetObject.Exception
+        } else {
+            $ex.InnerException
+        }
+
+        if (($ex -is [System.UnauthorizedAccessException]) -or ($inner -is [System.UnauthorizedAccessException])) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-SB-001" `
+                -Name "Secure Boot" `
+                -Status "REQUIRES ELEVATION" `
+                -Severity "Informational" `
+                -Summary "Secure Boot assessment requires administrator privileges" `
+                -Reason "Confirm-SecureBootUEFI access denied: $errMsg" `
+                -Evidence @($errMsg) `
+                -Source "Confirm-SecureBootUEFI" `
+                -Confidence "High")
+        } elseif (($ex -is [System.PlatformNotSupportedException]) -or ($inner -is [System.PlatformNotSupportedException])) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-SB-001" `
+                -Name "Secure Boot" `
+                -Status "NOT APPLICABLE" `
+                -Severity "Informational" `
+                -Summary "UEFI Secure Boot is not supported on this platform/firmware" `
+                -Reason "Confirm-SecureBootUEFI threw PlatformNotSupportedException (legacy BIOS or unsupported firmware)" `
+                -Evidence @($errMsg) `
+                -Source "Confirm-SecureBootUEFI" `
+                -Confidence "High")
+        }
+
+        return (New-AssessmentResult `
+            -CheckId "SEC-SB-001" `
+            -Name "Secure Boot" `
+            -Status "ERROR" `
+            -Severity "Medium" `
+            -Summary "Unable to query Secure Boot status" `
+            -Reason "Confirm-SecureBootUEFI failed: $errMsg" `
+            -Evidence @($errMsg) `
+            -Source "Confirm-SecureBootUEFI" `
+            -Confidence "N/A" `
+            -SourceError $errMsg)
+    }
+}
+
+function Get-TpmAssessment {
+    <#
+    .SYNOPSIS
+        Assesses TPM 2.0 readiness and spec version (SEC-TPM-001).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin
+    )
+
+    if (-not $IsAdmin) {
+        return (New-AssessmentResult `
             -CheckId "SEC-TPM-001" `
             -Name "TPM 2.0" `
             -Status "REQUIRES ELEVATION" `
@@ -521,121 +550,129 @@ function Test-SecurityFeature {
             -Reason "Get-Tpm requires elevated rights to query TPM hardware state" `
             -Evidence @("Audit not running as Administrator") `
             -Source "Get-Tpm (skipped)" `
-            -Confidence "High"))
-    } else {
-        try {
-            $tpm = Get-SecurityFeatureTpm
-            $specVersion = 'Unknown'
-            $tpmSpecSource = 'Unknown'
-            try {
-                $cimTpm = Get-SecurityFeatureCimTpm
-                if ($cimTpm -and $null -ne $cimTpm.SpecVersion -and -not [string]::IsNullOrWhiteSpace([string]$cimTpm.SpecVersion)) {
-                    $specVersion = ([string]$cimTpm.SpecVersion).Split(',')[0].Trim()
-                    $tpmSpecSource = 'Win32_Tpm.SpecVersion (root\cimv2\Security\MicrosoftTpm)'
-                }
-            } catch {
-                $specVersion = 'Unknown'
-            }
-
-            $isSpec2 = $specVersion -like '2.*'
-            $isSpecUnknown = ($specVersion -eq 'Unknown')
-            $items = @([PSCustomObject]@{
-                TpmPresent      = $tpm.TpmPresent
-                TpmReady        = $tpm.TpmReady
-                TpmEnabled      = $tpm.TpmEnabled
-                TpmActivated    = $tpm.TpmActivated
-                TpmOwned        = $tpm.TpmOwned
-                SpecVersion     = $specVersion
-                TpmSpecSource   = $tpmSpecSource
-                ManufacturerId  = $tpm.ManufacturerIdTxt
-                ManufacturerVer = $tpm.ManufacturerVersion
-            })
-            $tpmEvidence = @(
-                "Present: $($tpm.TpmPresent)",
-                "Ready: $($tpm.TpmReady)",
-                "Enabled: $($tpm.TpmEnabled)",
-                "Activated: $($tpm.TpmActivated)",
-                "SpecVersion: $specVersion"
-            )
-
-            if ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated -and $isSpec2) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-TPM-001" `
-                    -Name "TPM 2.0" `
-                    -Status "PASS" `
-                    -Severity "Informational" `
-                    -Summary "TPM 2.0 is present, ready, enabled, and activated" `
-                    -Reason "All TPM readiness flags are true and spec version is 2.x" `
-                    -Evidence $tpmEvidence `
-                    -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
-                    -Confidence "High" `
-                    -Items $items))
-            } elseif ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated -and $isSpecUnknown) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-TPM-001" `
-                    -Name "TPM 2.0" `
-                    -Status "UNKNOWN" `
-                    -Severity "Medium" `
-                    -Summary "TPM is active but spec version could not be determined" `
-                    -Reason "Win32_Tpm SpecVersion was unavailable; cannot verify TPM 2.0 compliance" `
-                    -Evidence $tpmEvidence `
-                    -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
-                    -Confidence "Low" `
-                    -Items $items))
-            } elseif ($tpm.TpmPresent -and $tpm.TpmReady -and -not $isSpec2 -and -not $isSpecUnknown) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-TPM-001" `
-                    -Name "TPM 2.0" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "TPM present but spec version is not 2.x (Windows 11 requires TPM 2.0)" `
-                    -Reason "TPM spec version is $specVersion; Windows 11 requires 2.x" `
-                    -Evidence $tpmEvidence `
-                    -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
-                    -Confidence "High" `
-                    -Items $items))
-            } elseif ($tpm.TpmPresent -and $tpm.TpmReady) {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-TPM-001" `
-                    -Name "TPM 2.0" `
-                    -Status "FAIL" `
-                    -Severity "Medium" `
-                    -Summary "TPM present but not fully enabled/activated" `
-                    -Reason "TPM is present and ready but Enabled=$($tpm.TpmEnabled) or Activated=$($tpm.TpmActivated)" `
-                    -Evidence $tpmEvidence `
-                    -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
-                    -Confidence "High" `
-                    -Items $items))
-            } else {
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-TPM-001" `
-                    -Name "TPM 2.0" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "TPM not present or not ready" `
-                    -Reason "Present=$($tpm.TpmPresent), Ready=$($tpm.TpmReady), SpecVersion=$specVersion" `
-                    -Evidence $tpmEvidence `
-                    -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
-                    -Confidence "High" `
-                    -Items $items))
-            }
-        } catch {
-            $errMsg = $_.Exception.Message
-            $results.Add((New-AssessmentResult `
-                -CheckId "SEC-TPM-001" `
-                -Name "TPM 2.0" `
-                -Status "ERROR" `
-                -Severity "Medium" `
-                -Summary "Unable to query TPM status" `
-                -Reason "Get-Tpm failed: $errMsg" `
-                -Evidence @($errMsg) `
-                -Source "Get-Tpm" `
-                -Confidence "N/A" `
-                -SourceError $errMsg))
-        }
+            -Confidence "High")
     }
 
-    # --- 4. Windows Defender & Registered Antivirus (F-10) ---
+    try {
+        $tpm = Get-SecurityFeatureTpm
+        $specVersion = 'Unknown'
+        $tpmSpecSource = 'Unknown'
+        try {
+            $cimTpm = Get-SecurityFeatureCimTpm
+            if ($cimTpm -and $null -ne $cimTpm.SpecVersion -and -not [string]::IsNullOrWhiteSpace([string]$cimTpm.SpecVersion)) {
+                $specVersion = ([string]$cimTpm.SpecVersion).Split(',')[0].Trim()
+                $tpmSpecSource = 'Win32_Tpm.SpecVersion (root\cimv2\Security\MicrosoftTpm)'
+            }
+        } catch {
+            $specVersion = 'Unknown'
+        }
+
+        $isSpec2 = $specVersion -like '2.*'
+        $isSpecUnknown = ($specVersion -eq 'Unknown')
+        $items = @([PSCustomObject]@{
+            TpmPresent      = $tpm.TpmPresent
+            TpmReady        = $tpm.TpmReady
+            TpmEnabled      = $tpm.TpmEnabled
+            TpmActivated    = $tpm.TpmActivated
+            TpmOwned        = $tpm.TpmOwned
+            SpecVersion     = $specVersion
+            TpmSpecSource   = $tpmSpecSource
+            ManufacturerId  = $tpm.ManufacturerIdTxt
+            ManufacturerVer = $tpm.ManufacturerVersion
+        })
+        $tpmEvidence = @(
+            "Present: $($tpm.TpmPresent)",
+            "Ready: $($tpm.TpmReady)",
+            "Enabled: $($tpm.TpmEnabled)",
+            "Activated: $($tpm.TpmActivated)",
+            "SpecVersion: $specVersion"
+        )
+
+        if ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated -and $isSpec2) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-TPM-001" `
+                -Name "TPM 2.0" `
+                -Status "PASS" `
+                -Severity "Informational" `
+                -Summary "TPM 2.0 is present, ready, enabled, and activated" `
+                -Reason "All TPM readiness flags are true and spec version is 2.x" `
+                -Evidence $tpmEvidence `
+                -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
+                -Confidence "High" `
+                -Items $items)
+        } elseif ($tpm.TpmPresent -and $tpm.TpmReady -and $tpm.TpmEnabled -and $tpm.TpmActivated -and $isSpecUnknown) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-TPM-001" `
+                -Name "TPM 2.0" `
+                -Status "UNKNOWN" `
+                -Severity "Medium" `
+                -Summary "TPM is active but spec version could not be determined" `
+                -Reason "Win32_Tpm SpecVersion was unavailable; cannot verify TPM 2.0 compliance" `
+                -Evidence $tpmEvidence `
+                -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
+                -Confidence "Low" `
+                -Items $items)
+        } elseif ($tpm.TpmPresent -and $tpm.TpmReady -and -not $isSpec2 -and -not $isSpecUnknown) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-TPM-001" `
+                -Name "TPM 2.0" `
+                -Status "FAIL" `
+                -Severity "High" `
+                -Summary "TPM present but spec version is not 2.x (Windows 11 requires TPM 2.0)" `
+                -Reason "TPM spec version is $specVersion; Windows 11 requires 2.x" `
+                -Evidence $tpmEvidence `
+                -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
+                -Confidence "High" `
+                -Items $items)
+        } elseif ($tpm.TpmPresent -and $tpm.TpmReady) {
+            return (New-AssessmentResult `
+                -CheckId "SEC-TPM-001" `
+                -Name "TPM 2.0" `
+                -Status "FAIL" `
+                -Severity "Medium" `
+                -Summary "TPM present but not fully enabled/activated" `
+                -Reason "TPM is present and ready but Enabled=$($tpm.TpmEnabled) or Activated=$($tpm.TpmActivated)" `
+                -Evidence $tpmEvidence `
+                -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
+                -Confidence "High" `
+                -Items $items)
+        }
+
+        return (New-AssessmentResult `
+            -CheckId "SEC-TPM-001" `
+            -Name "TPM 2.0" `
+            -Status "FAIL" `
+            -Severity "High" `
+            -Summary "TPM not present or not ready" `
+            -Reason "Present=$($tpm.TpmPresent), Ready=$($tpm.TpmReady), SpecVersion=$specVersion" `
+            -Evidence $tpmEvidence `
+            -Source "Get-Tpm + Win32_Tpm (root\cimv2\Security\MicrosoftTpm)" `
+            -Confidence "High" `
+            -Items $items)
+    } catch {
+        $errMsg = $_.Exception.Message
+        return (New-AssessmentResult `
+            -CheckId "SEC-TPM-001" `
+            -Name "TPM 2.0" `
+            -Status "ERROR" `
+            -Severity "Medium" `
+            -Summary "Unable to query TPM status" `
+            -Reason "Get-Tpm failed: $errMsg" `
+            -Evidence @($errMsg) `
+            -Source "Get-Tpm" `
+            -Confidence "N/A" `
+            -SourceError $errMsg)
+    }
+}
+
+function Get-DefenderAssessment {
+    <#
+    .SYNOPSIS
+        Assesses Windows Defender and registered third-party antivirus state (SEC-WD-001).
+    #>
+    [CmdletBinding()]
+    param()
+
     $defender = $null
     $defenderErr = $null
     try {
@@ -719,7 +756,7 @@ function Test-SecurityFeature {
 
         if ($activeUpToDateThirdParty.Count -gt 0) {
             $names = ($activeUpToDateThirdParty | ForEach-Object { "$($_.Name) ($($_.ProductState))" }) -join ', '
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "PASS" `
@@ -729,9 +766,9 @@ function Test-SecurityFeature {
                 -Evidence @("ThirdPartyAV: $names", "DefenderAntivirusEnabled: $($defender.AntivirusEnabled)", "DefenderRTP: $($defender.RealTimeProtectionEnabled)") `
                 -Source "Get-MpComputerStatus + SecurityCenter2" `
                 -Confidence "High" `
-                -Items $items))
+                -Items $items)
         } elseif ($defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled -and -not $sigStale) {
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "PASS" `
@@ -741,9 +778,9 @@ function Test-SecurityFeature {
                 -Evidence @("AntivirusEnabled: $($defender.AntivirusEnabled)", "RealTimeProtection: $($defender.RealTimeProtectionEnabled)", "SignatureVersion: $($defender.AntivirusSignatureVersion)", "SignatureUpdated: $($defender.AntivirusSignatureLastUpdated)", "SignatureAgeDays: $sigAgeDays") `
                 -Source "Get-MpComputerStatus" `
                 -Confidence "High" `
-                -Items $items))
+                -Items $items)
         } elseif ($defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled -and $sigStale) {
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "FAIL" `
@@ -753,10 +790,10 @@ function Test-SecurityFeature {
                 -Evidence @("AntivirusEnabled: $($defender.AntivirusEnabled)", "RealTimeProtection: $($defender.RealTimeProtectionEnabled)", "SignatureAgeDays: $sigAgeDays", "SignatureUpdated: $($defender.AntivirusSignatureLastUpdated)") `
                 -Source "Get-MpComputerStatus" `
                 -Confidence "High" `
-                -Items $items))
+                -Items $items)
         } elseif ($activeOutdatedThirdParty.Count -gt 0) {
             $names = ($activeOutdatedThirdParty | ForEach-Object { "$($_.Name) ($($_.ProductState))" }) -join ', '
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "FAIL" `
@@ -766,10 +803,10 @@ function Test-SecurityFeature {
                 -Evidence @("ThirdPartyAV: $names", "DefenderAntivirusEnabled: $($defender.AntivirusEnabled)") `
                 -Source "Get-MpComputerStatus + SecurityCenter2" `
                 -Confidence "High" `
-                -Items $items))
+                -Items $items)
         } elseif ($unknownStateThirdParty.Count -gt 0 -and -not $defender.AntivirusEnabled) {
             $names = ($unknownStateThirdParty | ForEach-Object { $_.Name }) -join ', '
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "UNKNOWN" `
@@ -779,9 +816,9 @@ function Test-SecurityFeature {
                 -Evidence @("ThirdPartyAV: $names", "ProductState: Unknown", "DefenderAntivirusEnabled: $($defender.AntivirusEnabled)") `
                 -Source "Get-MpComputerStatus + SecurityCenter2" `
                 -Confidence "Low" `
-                -Items $items))
+                -Items $items)
         } elseif ($defender.AntivirusEnabled) {
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-WD-001" `
                 -Name "Windows Defender" `
                 -Status "FAIL" `
@@ -791,23 +828,23 @@ function Test-SecurityFeature {
                 -Evidence @("AntivirusEnabled: $($defender.AntivirusEnabled)", "RealTimeProtection: $($defender.RealTimeProtectionEnabled)") `
                 -Source "Get-MpComputerStatus" `
                 -Confidence "High" `
-                -Items $items))
-        } else {
-            $results.Add((New-AssessmentResult `
-                -CheckId "SEC-WD-001" `
-                -Name "Windows Defender" `
-                -Status "FAIL" `
-                -Severity "High" `
-                -Summary "Windows Defender Antivirus is disabled and no active up-to-date third-party AV detected" `
-                -Reason "AntivirusEnabled=False and no active third-party AV verified via SecurityCenter2" `
-                -Evidence @("AntivirusEnabled: $($defender.AntivirusEnabled)", "ThirdPartyProductsChecked: $($thirdPartyProducts.Count)") `
-                -Source "Get-MpComputerStatus + SecurityCenter2" `
-                -Confidence "High" `
-                -Items $items))
+                -Items $items)
         }
+
+        return (New-AssessmentResult `
+            -CheckId "SEC-WD-001" `
+            -Name "Windows Defender" `
+            -Status "FAIL" `
+            -Severity "High" `
+            -Summary "Windows Defender Antivirus is disabled and no active up-to-date third-party AV detected" `
+            -Reason "AntivirusEnabled=False and no active third-party AV verified via SecurityCenter2" `
+            -Evidence @("AntivirusEnabled: $($defender.AntivirusEnabled)", "ThirdPartyProductsChecked: $($thirdPartyProducts.Count)") `
+            -Source "Get-MpComputerStatus + SecurityCenter2" `
+            -Confidence "High" `
+            -Items $items)
     } elseif ($activeUpToDateThirdParty.Count -gt 0) {
         $names = ($activeUpToDateThirdParty | ForEach-Object { "$($_.Name) ($($_.ProductState))" }) -join ', '
-        $results.Add((New-AssessmentResult `
+        return (New-AssessmentResult `
             -CheckId "SEC-WD-001" `
             -Name "Windows Defender" `
             -Status "PASS" `
@@ -817,10 +854,10 @@ function Test-SecurityFeature {
             -Evidence @("ThirdPartyAV: $names", "DefenderQueryNote: $defenderErr") `
             -Source "SecurityCenter2" `
             -Confidence "High" `
-            -Items $thirdPartyProducts))
+            -Items $thirdPartyProducts)
     } elseif ($activeOutdatedThirdParty.Count -gt 0) {
         $names = ($activeOutdatedThirdParty | ForEach-Object { "$($_.Name) ($($_.ProductState))" }) -join ', '
-        $results.Add((New-AssessmentResult `
+        return (New-AssessmentResult `
             -CheckId "SEC-WD-001" `
             -Name "Windows Defender" `
             -Status "FAIL" `
@@ -830,22 +867,30 @@ function Test-SecurityFeature {
             -Evidence @("ThirdPartyAV: $names", "DefenderQueryNote: $defenderErr") `
             -Source "SecurityCenter2" `
             -Confidence "High" `
-            -Items $thirdPartyProducts))
-    } else {
-        $results.Add((New-AssessmentResult `
-            -CheckId "SEC-WD-001" `
-            -Name "Windows Defender" `
-            -Status "ERROR" `
-            -Severity "Medium" `
-            -Summary "Unable to query Windows Defender status" `
-            -Reason "Get-MpComputerStatus failed: $defenderErr" `
-            -Evidence @($defenderErr) `
-            -Source "Get-MpComputerStatus" `
-            -Confidence "N/A" `
-            -SourceError $defenderErr))
+            -Items $thirdPartyProducts)
     }
 
-    # --- 5. Windows Firewall (F-11) ---
+    return (New-AssessmentResult `
+        -CheckId "SEC-WD-001" `
+        -Name "Windows Defender" `
+        -Status "ERROR" `
+        -Severity "Medium" `
+        -Summary "Unable to query Windows Defender status" `
+        -Reason "Get-MpComputerStatus failed: $defenderErr" `
+        -Evidence @($defenderErr) `
+        -Source "Get-MpComputerStatus" `
+        -Confidence "N/A" `
+        -SourceError $defenderErr)
+}
+
+function Get-FirewallAssessment {
+    <#
+    .SYNOPSIS
+        Assesses Windows Firewall active network profile enforcement (SEC-FW-001).
+    #>
+    [CmdletBinding()]
+    param()
+
     try {
         $fwProfiles = @(Get-SecurityFeatureFirewallProfile)
         if ($fwProfiles.Count -eq 0) {
@@ -907,7 +952,7 @@ function Test-SecurityFeature {
         })
 
         if ($anyActiveFound -and $allActiveEnabled) {
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-FW-001" `
                 -Name "Windows Firewall" `
                 -Status "PASS" `
@@ -917,9 +962,9 @@ function Test-SecurityFeature {
                 -Evidence $fwEvidence `
                 -Source "Get-NetFirewallProfile -PolicyStore ActiveStore + Get-NetConnectionProfile" `
                 -Confidence "High" `
-                -Items $profileDetails))
+                -Items $profileDetails)
         } elseif ($anyActiveFound -and -not $allActiveEnabled) {
-            $results.Add((New-AssessmentResult `
+            return (New-AssessmentResult `
                 -CheckId "SEC-FW-001" `
                 -Name "Windows Firewall" `
                 -Status "FAIL" `
@@ -929,41 +974,41 @@ function Test-SecurityFeature {
                 -Evidence $fwEvidence `
                 -Source "Get-NetFirewallProfile -PolicyStore ActiveStore + Get-NetConnectionProfile" `
                 -Confidence "High" `
-                -Items $profileDetails))
-        } else {
-            # No active network connections found: require ALL profiles enabled for PASS (F-11)
-            $disabledProfiles = @($fwProfiles | Where-Object { -not [bool]$_.Enabled })
-            if ($disabledProfiles.Count -eq 0) {
-                $enabledNames = @($fwProfiles | ForEach-Object { $_.Name }) -join ', '
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-FW-001" `
-                    -Name "Windows Firewall" `
-                    -Status "PASS" `
-                    -Severity "Informational" `
-                    -Summary "Windows Firewall is enabled on all $($fwProfiles.Count) profile(s): $enabledNames (no active network connection detected)" `
-                    -Reason "No active network connection detected; all ActiveStore firewall profiles are enabled" `
-                    -Evidence $fwEvidence `
-                    -Source "Get-NetFirewallProfile -PolicyStore ActiveStore" `
-                    -Confidence "High" `
-                    -Items $profileDetails))
-            } else {
-                $disabledNames = @($disabledProfiles | ForEach-Object { $_.Name }) -join ', '
-                $results.Add((New-AssessmentResult `
-                    -CheckId "SEC-FW-001" `
-                    -Name "Windows Firewall" `
-                    -Status "FAIL" `
-                    -Severity "High" `
-                    -Summary "Windows Firewall is disabled on profile(s): $disabledNames (no active network connection detected)" `
-                    -Reason "No active network connection detected; one or more ActiveStore firewall profiles are disabled ($disabledNames)" `
-                    -Evidence $fwEvidence `
-                    -Source "Get-NetFirewallProfile -PolicyStore ActiveStore" `
-                    -Confidence "High" `
-                    -Items $profileDetails))
-            }
+                -Items $profileDetails)
         }
+
+        # No active network connections found: require ALL profiles enabled for PASS (F-11)
+        $disabledProfiles = @($fwProfiles | Where-Object { -not [bool]$_.Enabled })
+        if ($disabledProfiles.Count -eq 0) {
+            $enabledNames = @($fwProfiles | ForEach-Object { $_.Name }) -join ', '
+            return (New-AssessmentResult `
+                -CheckId "SEC-FW-001" `
+                -Name "Windows Firewall" `
+                -Status "PASS" `
+                -Severity "Informational" `
+                -Summary "Windows Firewall is enabled on all $($fwProfiles.Count) profile(s): $enabledNames (no active network connection detected)" `
+                -Reason "No active network connection detected; all ActiveStore firewall profiles are enabled" `
+                -Evidence $fwEvidence `
+                -Source "Get-NetFirewallProfile -PolicyStore ActiveStore" `
+                -Confidence "High" `
+                -Items $profileDetails)
+        }
+
+        $disabledNames = @($disabledProfiles | ForEach-Object { $_.Name }) -join ', '
+        return (New-AssessmentResult `
+            -CheckId "SEC-FW-001" `
+            -Name "Windows Firewall" `
+            -Status "FAIL" `
+            -Severity "High" `
+            -Summary "Windows Firewall is disabled on profile(s): $disabledNames (no active network connection detected)" `
+            -Reason "No active network connection detected; one or more ActiveStore firewall profiles are disabled ($disabledNames)" `
+            -Evidence $fwEvidence `
+            -Source "Get-NetFirewallProfile -PolicyStore ActiveStore" `
+            -Confidence "High" `
+            -Items $profileDetails)
     } catch {
         $errMsg = $_.Exception.Message
-        $results.Add((New-AssessmentResult `
+        return (New-AssessmentResult `
             -CheckId "SEC-FW-001" `
             -Name "Windows Firewall" `
             -Status "ERROR" `
@@ -973,8 +1018,38 @@ function Test-SecurityFeature {
             -Evidence @($errMsg) `
             -Source "Get-NetFirewallProfile -PolicyStore ActiveStore" `
             -Confidence "N/A" `
-            -SourceError $errMsg))
+            -SourceError $errMsg)
     }
+}
+
+function Test-SecurityFeature {
+    <#
+    .SYNOPSIS
+        Checks Windows security feature status with evidence-based verdicts.
+
+    .DESCRIPTION
+        Assesses Administrator Privileges, BitLocker, Device Encryption (Home),
+        Secure Boot, TPM 2.0, Windows Defender, and Windows Firewall via focused
+        per-feature assessment helpers.
+        Returns standardized assessment objects created via New-AssessmentResult.
+
+    .OUTPUTS
+        Array of PSCustomObject with CheckId, Name, Status, Severity, Summary, Reason,
+        Evidence, Source, Timestamp, Confidence, Items, Error
+    #>
+    [CmdletBinding()]
+    param()
+
+    $isAdmin = [bool](Test-SecurityFeatureIsAdmin)
+    $results = [System.Collections.Generic.List[object]]::new()
+
+    $results.Add((Get-ElevationAssessment -IsAdmin $isAdmin))
+    $results.Add((Get-BitLockerAssessment -IsAdmin $isAdmin))
+    $results.Add((Get-DeviceEncryptionAssessment -IsAdmin $isAdmin))
+    $results.Add((Get-SecureBootAssessment -IsAdmin $isAdmin))
+    $results.Add((Get-TpmAssessment -IsAdmin $isAdmin))
+    $results.Add((Get-DefenderAssessment))
+    $results.Add((Get-FirewallAssessment))
 
     return $results.ToArray()
 }
