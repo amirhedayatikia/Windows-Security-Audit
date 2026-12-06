@@ -814,9 +814,9 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
         $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
         $res.Count | Should -Be 1
-        # Strict branch isolation: 26300 never matches 22621 as PATCHED; older-only versioned Win11 branch resolves to NOT APPLICABLE
+        # Strict branch isolation: 26300 never matches 22621 as PATCHED; older-only versioned Win11 branch resolves to NOT APPLICABLE (Low confidence per R11-01)
         $res[0].Status | Should -Be 'NOT APPLICABLE'
-        $res[0].Confidence | Should -Be 'Medium'
+        $res[0].Confidence | Should -Be 'Low'
         $res[0].ConfidenceReason | Should -Match 'MSRC SUG lists only older Windows 11 build line\(s\) \(10\.0\.22621\)'
         $res[0].VulnerabilitySourceError | Should -BeNullOrEmpty
     }
@@ -1193,7 +1193,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
         $res.Count | Should -Be 1
         $res[0].Status | Should -Be 'NOT APPLICABLE'
-        $res[0].Confidence | Should -Be 'Medium'
+        $res[0].Confidence | Should -Be 'Low'
         $res[0].CVSS | Should -Be '10'
         $res[0].ConfidenceReason | Should -Match 'NVD API v2\.0 analyzed CPEs list only other Windows OSes'
         $res[0].VulnerabilitySourceError | Should -BeNullOrEmpty
@@ -1294,9 +1294,159 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         }
 
         $srv2025 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
-        $res = Get-KevVulnerabilityStatus -BuildInfo $srv2025 -IsServer $true -LookbackMonths 0
+        $res = Get-KevVulnerabilityStatus -BuildInfo $srv2025 -IsServer $true -LookbackMonths 0 -NvdDelayMs 0
         $res.Count | Should -Be 2
         ($res | Where-Object CVE -eq 'CVE-2026-85880').Status | Should -Be 'NOT APPLICABLE'
         ($res | Where-Object CVE -eq 'CVE-2008-4250').Status | Should -Be 'NOT APPLICABLE'
+    }
+
+    It 'KEV-27 (R11-01): Recency guard keeps recent KEVs UNKNOWN even with older-only MSRC rows, and host-line under_investigation stays UNKNOWN' {
+        $recentDate = (Get-Date).AddDays(-10).ToString('yyyy-MM-dd')
+        $oldDate = (Get-Date).AddDays(-120).ToString('yyyy-MM-dd')
+        $script:mockKevR11 = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99101"
+                    vulnerabilityName          = "Recent KEV Older-Only Advisory"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = $recentDate
+                    knownRansomwareCampaignUse = "Unknown"
+                },
+                @{
+                    cveID                      = "CVE-2026-99102"
+                    vulnerabilityName          = "Mixed Older Fixed + Host Under Investigation"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows 11"
+                    dateAdded                  = $oldDate
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockSugOlderOnly = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 22H2 for x64-based Systems"
+                    baseProductVersion = "10.0.22621.0"
+                    productStatus      = "fixed"
+                    kbArticles         = @(@{ articleName = "5032190"; fixedBuildNumber = "10.0.22621.2715" })
+                }
+            )
+        }
+        $script:mockSugMixedUnderInv = @{
+            value = @(
+                @{
+                    product            = "Windows 11 Version 22H2 for x64-based Systems"
+                    baseProductVersion = "10.0.22621.0"
+                    productStatus      = "fixed"
+                    kbArticles         = @(@{ articleName = "5032190"; fixedBuildNumber = "10.0.22621.2715" })
+                },
+                @{
+                    product            = "Windows 11 Version 26H2 for x64-based Systems"
+                    baseProductVersion = "10.0.26300.0"
+                    productStatus      = "under_investigation"
+                    kbArticles         = @()
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevR11 }
+            elseif ($Uri -like "*CVE-2026-99101*") { return $script:mockSugOlderOnly }
+            elseif ($Uri -like "*CVE-2026-99102*") { return $script:mockSugMixedUnderInv }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $rRecent = $res | Where-Object CVE -eq 'CVE-2026-99101'
+        $rUnderInv = $res | Where-Object CVE -eq 'CVE-2026-99102'
+
+        $rRecent.Status | Should -Be 'UNKNOWN'
+        $rRecent.VulnerabilitySourceError | Should -Match 'added within last 45 days'
+        $rUnderInv.Status | Should -Be 'UNKNOWN'
+    }
+
+    It 'KEV-28 (R11-02): NVD fallback enforces MaxNvdLookups cap and forwards optional NvdApiKey header' {
+        $oldDate = (Get-Date).AddDays(-120).ToString('yyyy-MM-dd')
+        $script:mockKevCap = @{
+            vulnerabilities = @(
+                @{ cveID = "CVE-2008-0001"; vulnerabilityName = "Legacy 1"; vendorProject = "Microsoft"; product = "Windows"; dateAdded = $oldDate; knownRansomwareCampaignUse = "Unknown" },
+                @{ cveID = "CVE-2008-0002"; vulnerabilityName = "Legacy 2"; vendorProject = "Microsoft"; product = "Windows"; dateAdded = $oldDate; knownRansomwareCampaignUse = "Unknown" }
+            )
+        }
+        $script:capturedNvdHeader = $null
+        $script:nvdCallCount = 0
+        $script:mockNvdXp = [PSCustomObject]@{
+            vulnerabilities = @(
+                [PSCustomObject]@{
+                    cve = [PSCustomObject]@{
+                        id             = "CVE-2008-0001"
+                        vulnStatus     = "Analyzed"
+                        configurations = @(
+                            [PSCustomObject]@{
+                                nodes = @([PSCustomObject]@{ cpeMatch = @([PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_xp:*:*:*:*:*:*:*:*" }) })
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevCap }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*services.nvd.nist.gov*") {
+                $script:nvdCallCount++
+                if ($Headers -and $Headers.ContainsKey('apiKey')) {
+                    $script:capturedNvdHeader = $Headers['apiKey']
+                }
+                return $script:mockNvdXp
+            }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0 -MaxNvdLookups 1 -NvdDelayMs 0 -NvdApiKey 'test-nvd-header-val'
+        $script:nvdCallCount | Should -Be 1
+        $script:capturedNvdHeader | Should -Be 'test-nvd-header-val'
+        ($res | Where-Object CVE -eq 'CVE-2008-0001').Status | Should -Be 'NOT APPLICABLE'
+        $skipped = $res | Where-Object CVE -eq 'CVE-2008-0002'
+        $skipped.Status | Should -Be 'UNKNOWN'
+        $skipped.VulnerabilitySourceError | Should -Match 'NVD lookup skipped'
+    }
+
+    It 'KEV-29 (R11-03): NVD CPE slug matching keeps windows_11_24h2/26h1 as UNKNOWN and marks Windows 10-only as NOT APPLICABLE' {
+        $oldDate = (Get-Date).AddDays(-120).ToString('yyyy-MM-dd')
+        $script:mockKevSlugs = @{
+            vulnerabilities = @(
+                @{ cveID = "CVE-2025-90001"; vulnerabilityName = "Win11 24H2 Slug"; vendorProject = "Microsoft"; product = "Windows"; dateAdded = $oldDate; knownRansomwareCampaignUse = "Unknown" },
+                @{ cveID = "CVE-2025-90002"; vulnerabilityName = "Win11 26H1 Slug"; vendorProject = "Microsoft"; product = "Windows"; dateAdded = $oldDate; knownRansomwareCampaignUse = "Unknown" },
+                @{ cveID = "CVE-2025-90003"; vulnerabilityName = "Win10 Only Slug"; vendorProject = "Microsoft"; product = "Windows"; dateAdded = $oldDate; knownRansomwareCampaignUse = "Unknown" }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevSlugs }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*CVE-2025-90001*") {
+                return [PSCustomObject]@{ vulnerabilities = @([PSCustomObject]@{ cve = [PSCustomObject]@{ vulnStatus = "Analyzed"; configurations = @([PSCustomObject]@{ nodes = @([PSCustomObject]@{ cpeMatch = @([PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_11_24h2:*:*:*:*:*:*:*:*" }) }) }) } }) }
+            }
+            elseif ($Uri -like "*CVE-2025-90002*") {
+                return [PSCustomObject]@{ vulnerabilities = @([PSCustomObject]@{ cve = [PSCustomObject]@{ vulnStatus = "Analyzed"; configurations = @([PSCustomObject]@{ nodes = @([PSCustomObject]@{ cpeMatch = @([PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_11_26h1:*:*:*:*:*:*:*:*" }) }) }) } }) }
+            }
+            elseif ($Uri -like "*CVE-2025-90003*") {
+                return [PSCustomObject]@{ vulnerabilities = @([PSCustomObject]@{ cve = [PSCustomObject]@{ vulnStatus = "Analyzed"; configurations = @([PSCustomObject]@{ nodes = @([PSCustomObject]@{ cpeMatch = @([PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_10_22h2:*:*:*:*:*:*:*:*" }) }) }) } }) }
+            }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0 -NvdDelayMs 0
+        ($res | Where-Object CVE -eq 'CVE-2025-90001').Status | Should -Be 'UNKNOWN'
+        ($res | Where-Object CVE -eq 'CVE-2025-90002').Status | Should -Be 'UNKNOWN'
+        $w10 = $res | Where-Object CVE -eq 'CVE-2025-90003'
+        $w10.Status | Should -Be 'NOT APPLICABLE'
+        $w10.Confidence | Should -Be 'Low'
     }
 }

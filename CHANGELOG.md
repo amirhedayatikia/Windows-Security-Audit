@@ -10,25 +10,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **PowerShell Gallery Publishing**: Automated `Publish-Module` in `.github/workflows/release.yml` via GitHub Environment `psgallery` (stable tags fail if `PSGALLERY_API_KEY` is missing; prerelease tags warn and skip).
-- **Unknown KEV Visibility (`R8-01`)**: Dedicated `KEV Vulnerabilities (Unknown)` Executive Summary row, Overall-line mention, `-2` (cap `-10`) score deduction, and `Unknown KEV reasons` subsection.
+- **KEV `NOT APPLICABLE` Confirmation & Guards (`R10-02`, `R11-01..03`)**: Added NVD API v2.0 secondary confirmation for legacy CVEs absent from MSRC SUG (0 rows, with optional `-NvdApiKey`, polite delay, and per-run `-MaxNvdLookups` cap), plus MSRC older-OS-family and strictly older versioned OS build-line classification as `NOT APPLICABLE` (`Low` confidence) with explicit provenance notes and a 45-day recency guard (recent KEVs stay `UNKNOWN`).
 - **Public Architecture Summary & Badges (`README.md`)**: Added CI and PowerShell Gallery badges, `Install-Module` instructions, and an Architecture & Verdict Rules overview.
 
 ### Changed
-- **Standard-User Completeness (`R8-02`, `R10-01`)**: Excludes `SEC-ELEV-001` from control coverage denominator, suppresses numeric posture score when coverage `< 100%`, and marks any run with `REQUIRES ELEVATION` security or Windows Update checks as `Audit incomplete` (`AUDIT_INCOMPLETE`, exit code `2` with `-ExitOnCriticalFindings`) rather than `No critical findings`.
+- **Standard-User Completeness (`R10-01`)**: Marks any run with `REQUIRES ELEVATION` security or Windows Update checks as `Audit incomplete` (`AUDIT_INCOMPLETE`, exit code `2` with `-ExitOnCriticalFindings`) rather than `No critical findings`.
+- **Windows 11 Home Device Encryption (`R10-04`)**: Notes Microsoft hardware prerequisites (`TPM 2.0 / Modern Standby`) in `SEC-DE-001` remediation text.
+- **Release & CI Hardening (`R10-03`, `R9-04`)**: Stable tags now fail if `PSGALLERY_API_KEY` is missing; SHA-pinned GitHub Actions (`actions/checkout`, `actions/upload-artifact`) across workflows.
+- **Unit Test Suite (`R10-05`, `R11-01..03`)**: Added tests for elevation `AUDIT_INCOMPLETE`, mixed driver/security WU counts, Home-vs-Pro disk encryption, KEV recency guard, NVD cap/API key/CPE slugs, and Windows Server 2025 older-generation matching (run `.\run-tests.ps1`).
+
+---
+
+## [1.2.1-beta.3] - 2026-12-06 (PSGallery: `1.2.1-beta3`)
+
+### Added
+- **PowerShell Gallery Publishing**: Automated `Publish-Module` in `.github/workflows/release.yml` via GitHub Environment `psgallery` (published `win11-cve-audit` `1.2.1-beta3`).
+- **Unknown KEV Visibility (`R8-01`)**: Dedicated `KEV Vulnerabilities (Unknown)` Executive Summary row, Overall-line mention, `-2` (cap `-10`) score deduction, and `Unknown KEV reasons` subsection.
+
+### Changed
+- **Coverage & Scoring (`R8-02`)**: Excludes `SEC-ELEV-001` from control coverage denominator and suppresses numeric posture score when coverage `< 100%`.
 - **Windows Update Driver Separation (`R8-03`)**: Separates pure optional driver updates (`Pending Driver Updates (Informational)`) from security/quality Windows Updates.
-- **Windows 11 Home Disk Encryption (`R8-04`, `R10-04`)**: Marks `SEC-BL-001` `NOT APPLICABLE` on Home (preventing double disk-encryption FAIL), provides check-specific remediation text, and notes Microsoft hardware prerequisites (`TPM 2.0 / Modern Standby`) for `SEC-DE-001`.
+- **Windows 11 Home Disk Encryption (`R8-04`)**: Marks `SEC-BL-001` `NOT APPLICABLE` on Home (preventing double disk-encryption FAIL) and provides check-specific remediation text.
 - **Remediation Safety (`R8-05`)**: Removed third-party `PSWindowsUpdate -AutoReboot` recommendation in favor of built-in Settings > Windows Update.
 - **MSIX Publisher Readability (`R8-06`)**: Shortens X.509 certificate subjects to `O=` / `CN=` in the Markdown Installed Applications table.
 
 ### Fixed
 - **Release Gate Hardening (`R9-01`, `R9-02`, `R9-04`, `R9-05`)**: Added tag-vs-manifest verification, Windows PowerShell 5.1 Pester `6.2.0` release gate, job-scoped `contents: write`, and `Test-ModuleManifest` before publishing.
-- **KEV `NOT APPLICABLE` Confirmation (`R10-02`)**: Added NVD API v2.0 secondary confirmation for legacy CVEs absent from MSRC SUG (0 rows), plus MSRC older-OS-family and strictly older versioned Windows 11 build-line classification as `NOT APPLICABLE` with explicit provenance notes (keeping `UNKNOWN` for real API/data gaps).
-- **Unit Test Suite**: Expanded to 125 passing Pester 6.2.0 tests across 9 files (covering `R8-01..R8-06`, `R10-01..R10-05`, NVD fallback, and real MSRC fixture `CVE-2026-85880`).
 
 ---
 
-## [1.2.1-beta.1] - 2026-12-06
+## [1.2.1-beta.1] - 2026-12-06 (PSGallery: `1.2.1-beta1`)
 
 ### Added
 - **Real Unit Test Suite (115 tests across 9 files)**: Rewrote `tests/SecurityFeature.Tests.ps1` (34 tests invoking `Test-SecurityFeature` via mockable wrappers) and `tests/Report.Tests.ps1` (23 hermetic tests invoking `Get-AuditData`, `Get-AuditCount`, `New-AuditReport`, and entry-script AST contract). Added `tests/Helpers.Tests.ps1` (`Compare-Version`, `Get-SupportLifecycleStatus`, `Get-AppCveStatus`, `Invoke-AuditRestMethod`, `Get-AuditModuleVersion`), KEV max-fixed-build/pagination/shared-branch/`productStatus`/malformed-date tests (`KEV-01..KEV-22`), ARM64 build info, and WU reboot-pending/access-denied tests.

@@ -31,7 +31,7 @@ A portable, read-only security audit tool and report generator for Windows 11 sy
    - Coverage metadata (source counts)
 5. **CISA KEV Coverage** — Every Microsoft Windows KEV entry from the lookback window (default: 12 months, use `-LookbackMonths 0` for all historical entries), with per-CVE verdict:
    - PATCHED / VULNERABLE / NOT AFFECTED / NOT APPLICABLE / UNKNOWN
-   - Confidence scoring: High (direct MSRC fix metadata), Medium (shared servicing branch, older-branch MSRC scope, or NVD API v2.0 secondary confirmation for legacy CVEs), Low (limited metadata)
+   - Confidence scoring: High (direct MSRC fix metadata), Medium (shared servicing branch), Low (absence-based `NOT APPLICABLE` via MSRC older-OS/older-branch scope or NVD API v2.0 secondary confirmation for legacy CVEs, or `UNKNOWN`)
    - Fixed build (maximum fixed build for the installed build line), KB article, ransomware flag, CVSS, severity
 6. **Available Updates (winget)** — Structured outcome: UpdatesAvailable / NoUpdates / Unavailable / ExecutionFailed / SourceError / ParseError / Unknown
 7. **Pending Windows Updates** — Windows Update Agent COM scan (read-only):
@@ -180,7 +180,7 @@ This script is **read-only** and performs no system modifications:
 - **Outbound network requests (default audit):**
   - `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` — downloads the public CISA KEV catalog (no local host data sent).
   - `https://api.msrc.microsoft.com/sug/v2.0/en-US/affectedProduct?...` — queries public MSRC Security Update Guide advisories by CVE ID only (no local OS build, username, or software list is transmitted).
-  - `https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...` — secondary confirmation called **only** for legacy KEV CVEs where MSRC SUG returns 0 rows (sends CVE ID only).
+  - `https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=...` — secondary confirmation called **only** for legacy KEV CVEs (>45 days since `dateAdded`) where MSRC SUG returns 0 rows (sends CVE ID only; capped at 5 lookups per run by default; optional `-NvdApiKey` supported).
   - Local `winget` CLI and Windows Update Agent (COM) contact Microsoft/winget update endpoints using standard Windows client behavior.
   - Optional standalone helpers `Get-AppCveStatus` (NVD API v2.0) and `Get-SupportLifecycleStatus` (`endoflife.date`) are **not called** by the default audit.
 - **Report sensitivity:** Generated audit reports contain your full local application inventory (including user-scoped apps and exact versions), OS build/UBR, and security control posture. Treat saved reports as sensitive operational data and do not publish them to public repositories without sanitization.
@@ -196,14 +196,14 @@ See [SECURITY.md](SECURITY.md) for security best practices and vulnerability rep
 
 ## Tests
 
-Regression tests live under `tests/` (9 files, 125 tests) and run under Pester 6.2.0:
+Regression tests live under `tests/` (9 test files) and run under Pester 6.2.0 (`.\run-tests.ps1`):
 
 | Test file | Covers |
 |-----------|--------|
 | `tests/Winget.Tests.ps1` | winget output parsing, source agreements, timeout, and failure paths |
-| `tests/Report.Tests.ps1` | assessment result model, counters, hermetic per-collector failures, entry-script AST contract |
-| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-25`), real MSRC SUG/KEV fixtures (`_provenance`), shared servicing branches, `productStatus`, NVD secondary confirmation |
-| `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (36 tests) |
+| `tests/Report.Tests.ps1` | assessment result model, counters, hermetic per-collector failures, elevation completeness, entry-script AST contract |
+| `tests/Kev.Tests.ps1` | KEV vulnerability status, real MSRC SUG/KEV fixtures (`_provenance`), shared servicing branches, `productStatus`, recency guard, NVD secondary confirmation |
+| `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (including Home vs Pro encryption) |
 | `tests/Syntax.Tests.ps1` | AST syntax validation for all `.ps1`/`.psm1`/`.psd1` files + broken-file self-test |
 | `tests/Inventory.Tests.ps1` | multi-source inventory dedupe, `NormalizedKey`/`DuplicateOf` cross-source metadata, failures |
 | `tests/BuildInfo.Tests.ps1` | Windows build info, missing UBR, ARM64, channel detection |
