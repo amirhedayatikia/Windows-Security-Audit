@@ -814,9 +814,11 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
         $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
         $res.Count | Should -Be 1
-        $res[0].Status | Should -Be 'UNKNOWN'
-        $res[0].Confidence | Should -Be 'Low'
-        $res[0].VulnerabilitySourceError | Should -Match 'No MSRC FixedBuild found for build line 10.0.26300'
+        # Strict branch isolation: 26300 never matches 22621 as PATCHED; older-only versioned Win11 branch resolves to NOT APPLICABLE
+        $res[0].Status | Should -Be 'NOT APPLICABLE'
+        $res[0].Confidence | Should -Be 'Medium'
+        $res[0].ConfidenceReason | Should -Match 'MSRC SUG lists only older Windows 11 build line\(s\) \(10\.0\.22621\)'
+        $res[0].VulnerabilitySourceError | Should -BeNullOrEmpty
     }
 
     It 'KEV-17: Direct build-line match takes precedence over shared servicing branch with High confidence' {
@@ -1102,7 +1104,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Confidence | Should -Be 'Low'
     }
 
-    It 'KEV-23 (R8-01): Real MSRC fixture for CVE-2026-85880 (no Windows 11 rows) returns UNKNOWN with explicit reason' {
+    It 'KEV-23 (R10-02): Real MSRC fixture for CVE-2026-85880 (Windows 10/Server only, no Windows 11 rows) returns NOT APPLICABLE with explicit provenance' {
         $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
         $script:cve85880Fixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-CVE-2026-85880.json') -Raw | ConvertFrom-Json
         $script:cve85880Fixture._provenance.capturedAtUtc | Should -Not -BeNullOrEmpty
@@ -1129,7 +1131,110 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
         $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
         $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'NOT APPLICABLE'
+        $res[0].Confidence | Should -Be 'Low'
+        $res[0].ConfidenceReason | Should -Match 'Target OS \(Windows 11\) not listed in MSRC SUG; advisory covers only other Windows products'
+        $res[0].VulnerabilitySourceError | Should -BeNullOrEmpty
+    }
+
+    It 'KEV-24: Legacy CVE absent from MSRC SUG resolves to NOT APPLICABLE when NVD API v2.0 analyzed CPEs list only older Windows OSes' {
+        $script:mockKevLegacy = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2008-4250"
+                    vulnerabilityName          = "Microsoft Windows Buffer Overflow Vulnerability"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-05-20"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockNvdLegacy = [PSCustomObject]@{
+            vulnerabilities = @(
+                [PSCustomObject]@{
+                    cve = [PSCustomObject]@{
+                        id         = "CVE-2008-4250"
+                        vulnStatus = "Analyzed"
+                        metrics    = [PSCustomObject]@{
+                            cvssMetricV2 = @(
+                                [PSCustomObject]@{
+                                    baseSeverity = "HIGH"
+                                    cvssData     = [PSCustomObject]@{ baseScore = 10.0 }
+                                }
+                            )
+                        }
+                        configurations = @(
+                            [PSCustomObject]@{
+                                nodes = @(
+                                    [PSCustomObject]@{
+                                        cpeMatch = @(
+                                            [PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_2000:*:sp4:*:*:*:*:*:*" },
+                                            [PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_xp:*:sp3:*:*:*:*:*:*" },
+                                            [PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_vista:*:*:*:*:*:*:*:*" }
+                                        )
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevLegacy }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*services.nvd.nist.gov*") { return $script:mockNvdLegacy }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'NOT APPLICABLE'
+        $res[0].Confidence | Should -Be 'Medium'
+        $res[0].CVSS | Should -Be '10'
+        $res[0].ConfidenceReason | Should -Match 'NVD API v2\.0 analyzed CPEs list only other Windows OSes'
+        $res[0].VulnerabilitySourceError | Should -BeNullOrEmpty
+    }
+
+    It 'KEV-25: Legacy CVE absent from MSRC SUG stays UNKNOWN if NVD is Awaiting Analysis or lists Windows 11' {
+        $script:mockKevPending = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-99901"
+                    vulnerabilityName          = "Unanalyzed Windows CVE"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-10-01"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockNvdAwaiting = [PSCustomObject]@{
+            vulnerabilities = @(
+                [PSCustomObject]@{
+                    cve = [PSCustomObject]@{
+                        id             = "CVE-2026-99901"
+                        vulnStatus     = "Awaiting Analysis"
+                        configurations = @()
+                    }
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevPending }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*services.nvd.nist.gov*") { return $script:mockNvdAwaiting }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $res.Count | Should -Be 1
         $res[0].Status | Should -Be 'UNKNOWN'
-        $res[0].VulnerabilitySourceError | Should -Match 'Target OS \(Windows 11\) not explicitly listed'
+        $res[0].Confidence | Should -Be 'Low'
     }
 }

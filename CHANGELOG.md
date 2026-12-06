@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Release Gate Hardening (`R9-01`, `R9-02`, `R9-04`, `R9-05`)**: Added tag-vs-manifest verification, Windows PowerShell 5.1 Pester `6.2.0` release gate, job-scoped `contents: write`, and `Test-ModuleManifest` before publishing.
-- **Unit Test Suite**: Expanded to 123 passing Pester 6.2.0 tests across 9 files (covering `R8-01..R8-06`, `R10-01`, `R10-04`, `R10-05`, and real MSRC fixture `CVE-2026-85880`).
+- **KEV `NOT APPLICABLE` Confirmation (`R10-02`)**: Added NVD API v2.0 secondary confirmation for legacy CVEs absent from MSRC SUG (0 rows), plus MSRC older-OS-family and strictly older versioned Windows 11 build-line classification as `NOT APPLICABLE` with explicit provenance notes (keeping `UNKNOWN` for real API/data gaps).
+- **Unit Test Suite**: Expanded to 125 passing Pester 6.2.0 tests across 9 files (covering `R8-01..R8-06`, `R10-01..R10-05`, NVD fallback, and real MSRC fixture `CVE-2026-85880`).
 
 ---
 

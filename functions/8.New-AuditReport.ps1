@@ -192,6 +192,7 @@ function Get-AuditCount {
         KEV_PATCHED             = 0
         KEV_VULNERABLE          = 0
         KEV_NOT_AFFECTED        = 0
+        KEV_NOT_APPLICABLE      = 0
         KEV_UNKNOWN             = 0
         PendingWindowsUpdates   = 0
         PendingDriverUpdates    = 0
@@ -209,6 +210,7 @@ function Get-AuditCount {
             if ($k.Status -like 'PATCHED*') { $counts.KEV_PATCHED++; $counts.PATCHED++ }
             elseif ($k.Status -like 'VULNERABLE*') { $counts.KEV_VULNERABLE++; $counts.VULNERABLE++ }
             elseif ($k.Status -eq 'NOT AFFECTED') { $counts.KEV_NOT_AFFECTED++; $counts['NOT AFFECTED']++ }
+            elseif ($k.Status -eq 'NOT APPLICABLE') { $counts.KEV_NOT_APPLICABLE++ }
             elseif ($k.Status -eq 'UNKNOWN') { $counts.KEV_UNKNOWN++ }
         }
     }
@@ -242,6 +244,7 @@ function Get-AuditCount {
         $counts.KEV_PATCHED = 0
         $counts.KEV_VULNERABLE = 0
         $counts.KEV_NOT_AFFECTED = 0
+        $counts.KEV_NOT_APPLICABLE = 0
         $counts.KEV_UNKNOWN = 0
         $counts.PATCHED = 0
         $counts.VULNERABLE = 0
@@ -337,6 +340,7 @@ function Write-AuditReportMarkdown {
     AddLine "| KEV Vulnerabilities (Patched) | $($Counts.KEV_PATCHED) |"
     AddLine "| KEV Vulnerabilities (Vulnerable) | $($Counts.KEV_VULNERABLE) |"
     AddLine "| KEV Vulnerabilities (Not Affected) | $($Counts.KEV_NOT_AFFECTED) |"
+    AddLine "| KEV Vulnerabilities (Not Applicable) | $($Counts.KEV_NOT_APPLICABLE) |"
     AddLine "| KEV Vulnerabilities (Unknown) | $($Counts.KEV_UNKNOWN) |"
     AddLine "| Pending Windows Updates (Security/Quality) | $($Counts.PendingWindowsUpdates) |"
     AddLine "| Pending Driver Updates (Informational) | $($Counts.PendingDriverUpdates) |"
@@ -554,8 +558,9 @@ function Write-AuditReportMarkdown {
             $patched   = @($Data.KevStatus | Where-Object Status -like 'PATCHED*').Count
             $vulnerable= @($Data.KevStatus | Where-Object Status -like 'VULNERABLE*').Count
             $notAffect = @($Data.KevStatus | Where-Object Status -eq 'NOT AFFECTED').Count
+            $notApplic = @($Data.KevStatus | Where-Object Status -eq 'NOT APPLICABLE').Count
             $unknown   = @($Data.KevStatus | Where-Object Status -eq 'UNKNOWN').Count
-            AddLine "*Found $($Data.KevStatus.Count) KEV entries: $patched PATCHED / $vulnerable VULNERABLE / $notAffect NOT AFFECTED / $unknown UNKNOWN*"
+            AddLine "*Found $($Data.KevStatus.Count) KEV entries: $patched PATCHED / $vulnerable VULNERABLE / $notAffect NOT AFFECTED / $notApplic NOT APPLICABLE / $unknown UNKNOWN*"
             AddBlank
 
             $kevRows = foreach ($k in $Data.KevStatus) {
@@ -577,6 +582,15 @@ function Write-AuditReportMarkdown {
             }
             AddTable @("CVE","Title","Date Added","CVSS","Severity","Ransomware","Status","Confidence","Fixed Build","KB") $kevRows
             AddBlank
+            $notApplicKevs = @($Data.KevStatus | Where-Object { $_.Status -eq 'NOT APPLICABLE' })
+            if ($notApplicKevs.Count -gt 0) {
+                AddLine "**Not Applicable KEV notes:**"
+                foreach ($naKev in $notApplicKevs) {
+                    $naReason = if ($naKev.ConfidenceReason) { Clean $naKev.ConfidenceReason } else { 'Other Windows OS or older build line only' }
+                    AddLine "- **$($naKev.CVE)**: $naReason"
+                }
+                AddBlank
+            }
             $unknownKevs = @($Data.KevStatus | Where-Object { $_.Status -eq 'UNKNOWN' })
             if ($unknownKevs.Count -gt 0) {
                 AddLine "**Unknown KEV reasons (manual verification recommended):**"
@@ -590,7 +604,8 @@ function Write-AuditReportMarkdown {
             AddLine "- PATCHED - a fix exists for this build line and the installed build is greater than or equal to the MSRC FixedBuild."
             AddLine "- VULNERABLE - the installed build is below the MSRC FixedBuild, or listed as Known Affected without a parsed FixedBuild."
             AddLine "- NOT AFFECTED - MSRC explicitly lists this Windows product as Known Not Affected."
-            AddLine "- UNKNOWN - evidence insufficient to determine patch status (legacy CVE absent from MSRC, or no fix build metadata available)."
+            AddLine "- NOT APPLICABLE - MSRC SUG lists only other Windows OS families or strictly older versioned build lines, or NVD API v2.0 analyzed CPEs confirm only legacy/other Windows OSes (when absent from MSRC)."
+            AddLine "- UNKNOWN - evidence insufficient to determine patch status (API error, unanalyzed CVE, or inconclusive build metadata)."
             AddLine "- Confidence: High = direct MSRC fix metadata for this build line; Medium = UBR comparison via Microsoft enablement-package shared servicing branch (e.g. 26H2/25H2 -> 24H2); Low = limited or no MSRC metadata."
         } else {
             AddLine "No Microsoft Windows KEV entries were added in the lookback window."
@@ -855,10 +870,11 @@ function Write-AuditReportJson {
                 error          = $Data.KevError
                 summary        = [PSCustomObject]@{
                     total       = $Data.KevStatus.Count
-                    patched     = @($Data.KevStatus | Where-Object Status -like 'PATCHED*').Count
-                    vulnerable  = @($Data.KevStatus | Where-Object Status -like 'VULNERABLE*').Count
-                    notAffected = @($Data.KevStatus | Where-Object Status -eq 'NOT AFFECTED').Count
-                    unknown     = @($Data.KevStatus | Where-Object Status -eq 'UNKNOWN').Count
+                    patched       = @($Data.KevStatus | Where-Object Status -like 'PATCHED*').Count
+                    vulnerable    = @($Data.KevStatus | Where-Object Status -like 'VULNERABLE*').Count
+                    notAffected   = @($Data.KevStatus | Where-Object Status -eq 'NOT AFFECTED').Count
+                    notApplicable = @($Data.KevStatus | Where-Object Status -eq 'NOT APPLICABLE').Count
+                    unknown       = @($Data.KevStatus | Where-Object Status -eq 'UNKNOWN').Count
                 }
                 entries = if ($Data.KevStatus) { $Data.KevStatus | ForEach-Object {
                     [PSCustomObject]@{
@@ -936,6 +952,8 @@ function Write-AuditReportJson {
                 PATCHED                 = $Counts.PATCHED
                 VULNERABLE              = $Counts.VULNERABLE
                 NOT_AFFECTED            = $Counts['NOT AFFECTED']
+                KEV_NOT_APPLICABLE      = $Counts.KEV_NOT_APPLICABLE
+                KEV_UNKNOWN             = $Counts.KEV_UNKNOWN
                 PENDING_WINDOWS_UPDATES = $Counts.PendingWindowsUpdates
                 AVAILABLE_WINGET_UPDATES = $Counts.AvailableWingetUpdates
                 KEV_ERROR               = $Counts.KEVError
