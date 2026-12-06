@@ -15,7 +15,12 @@ function Get-AuditModuleVersion {
         try {
             $manifest = Import-PowerShellDataFile -Path $manifestPath -ErrorAction Stop
             if ($manifest -and $manifest.ModuleVersion) {
-                $script:AuditModuleVersion = [string]$manifest.ModuleVersion
+                $ver = [string]$manifest.ModuleVersion
+                $pre = $null
+                if ($manifest.PrivateData -and $manifest.PrivateData.PSData -and $manifest.PrivateData.PSData.Prerelease) {
+                    $pre = [string]$manifest.PrivateData.PSData.Prerelease
+                }
+                $script:AuditModuleVersion = if ($pre) { "$ver-$pre" } else { $ver }
                 return $script:AuditModuleVersion
             }
         } catch {

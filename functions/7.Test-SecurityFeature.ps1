@@ -186,6 +186,21 @@ function Get-BitLockerAssessment {
         [Parameter(Mandatory = $true)][bool]$IsAdmin
     )
 
+    # On Windows Home, disk encryption is assessed via Device Encryption (SEC-DE-001) to avoid double-failing (R8-04)
+    $os = Get-SecurityFeatureOS
+    if ($os -and $os.Caption -like "*Home*") {
+        return (New-AssessmentResult `
+            -CheckId "SEC-BL-001" `
+            -Name "BitLocker System Volume" `
+            -Status "NOT APPLICABLE" `
+            -Severity "Informational" `
+            -Summary "BitLocker management is not applicable on Windows Home edition" `
+            -Reason "BitLocker management requires Pro/Enterprise/Education; Windows Home disk encryption is assessed via Device Encryption (SEC-DE-001)" `
+            -Evidence @("OSCaption: $($os.Caption)") `
+            -Source "Win32_OperatingSystem" `
+            -Confidence "High")
+    }
+
     if (-not $IsAdmin) {
         return (New-AssessmentResult `
             -CheckId "SEC-BL-001" `

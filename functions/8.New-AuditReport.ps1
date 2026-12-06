@@ -39,7 +39,11 @@ function Get-AuditData {
     }
 
     $inv = Get-LocalSoftwareInventory -ErrorAction SilentlyContinue
-    $apps = if ($inv) { $inv.Inventory | Sort-Object Name } else { @() }
+    $apps = if ($inv) {
+        $inv.Inventory | Sort-Object Name, Version, Source, Id, Scope, Architecture
+    } else {
+        @()
+    }
     $coverage = if ($inv) { $inv.Coverage } else { $null }
     if (-not $apps) {
         $collectionFailures += 'Application inventory unavailable'
@@ -177,6 +181,7 @@ function Get-AuditCount {
         KEV_NOT_AFFECTED        = 0
         KEV_UNKNOWN             = 0
         PendingWindowsUpdates   = 0
+        PendingDriverUpdates    = 0
         AvailableWingetUpdates  = 0
         KEVError                = 0
     }
@@ -196,11 +201,24 @@ function Get-AuditCount {
     }
     if ($Data.Wu) {
         if ($Data.Wu.Status -eq 'AFFECTED') {
-            $wuItemCount = if ($Data.Wu.Items) { @($Data.Wu.Items).Count } else { 0 }
-            if ($wuItemCount -gt 0) {
-                $counts.PendingWindowsUpdates += $wuItemCount
+            $wuItems = @()
+            if ($Data.Wu.Items) {
+                $wuItems = @($Data.Wu.Items)
+            }
+            if ($wuItems.Count -gt 0) {
+                # Separate pure Driver updates (informational) from security/quality updates (R8-03)
+                foreach ($wuItem in $wuItems) {
+                    $isDriverOnly = ([string]$wuItem.Category -match '(?i)^Drivers$') -and (
+                        [string]::IsNullOrWhiteSpace([string]$wuItem.KB) -or [string]$wuItem.KB -eq 'N/A'
+                    )
+                    if ($isDriverOnly) {
+                        $counts['PendingDriverUpdates'] = [int]$counts['PendingDriverUpdates'] + 1
+                    } else {
+                        $counts['PendingWindowsUpdates'] = [int]$counts['PendingWindowsUpdates'] + 1
+                    }
+                }
             } elseif ($Data.Wu.PendingReboot) {
-                $counts.PendingWindowsUpdates += 1
+                $counts['PendingWindowsUpdates'] = [int]$counts['PendingWindowsUpdates'] + 1
             }
         }
         elseif ($Data.Wu.Status -eq 'ERROR') { $counts.ERROR++ }
@@ -221,7 +239,8 @@ function Get-AuditCount {
         elseif ($Data.Updates.Status -in @('ExecutionFailed','SourceError','ParseError','Unavailable','Unknown')) { $counts.ERROR++ }
     }
 
-    $criticalIssues = $counts.FAIL + $counts.KEV_VULNERABLE + $counts.PendingWindowsUpdates + $counts.AvailableWingetUpdates + $counts.ERROR + $counts['REQUIRES ELEVATION']
+    # R8-02 / R8-03: REQUIRES ELEVATION notices and pure Driver updates are incomplete/informational, not critical failures
+    $criticalIssues = $counts.FAIL + $counts.KEV_VULNERABLE + $counts.PendingWindowsUpdates + $counts.AvailableWingetUpdates + $counts.ERROR
 
     return [PSCustomObject]@{
         Counts         = $counts
@@ -305,13 +324,20 @@ function Write-AuditReportMarkdown {
     AddLine "| KEV Vulnerabilities (Patched) | $($Counts.KEV_PATCHED) |"
     AddLine "| KEV Vulnerabilities (Vulnerable) | $($Counts.KEV_VULNERABLE) |"
     AddLine "| KEV Vulnerabilities (Not Affected) | $($Counts.KEV_NOT_AFFECTED) |"
-    AddLine "| Pending Windows Updates | $($Counts.PendingWindowsUpdates) |"
+    AddLine "| KEV Vulnerabilities (Unknown) | $($Counts.KEV_UNKNOWN) |"
+    AddLine "| Pending Windows Updates (Security/Quality) | $($Counts.PendingWindowsUpdates) |"
+    AddLine "| Pending Driver Updates (Informational) | $($Counts.PendingDriverUpdates) |"
     AddLine "| Available Winget Updates | $($Counts.AvailableWingetUpdates) |"
     AddBlank
 
     # High-level assessment: incomplete audits always take precedence over clean verdicts
+    $unknownKevNote = if ($Counts.KEV_UNKNOWN -gt 0) {
+        " ($($Counts.KEV_UNKNOWN) UNKNOWN KEV entry(ies) require manual verification)"
+    } else {
+        ""
+    }
     if (-not $Data.AuditComplete) {
-        AddLine "**Overall: Audit incomplete** - one or more required checks failed or were skipped."
+        AddLine "**Overall: Audit incomplete** - one or more required checks failed or were skipped.$unknownKevNote"
         if ($Data.CollectionFailures -and $Data.CollectionFailures.Count -gt 0) {
             foreach ($failure in $Data.CollectionFailures) {
                 AddLine "  - $failure"
@@ -322,7 +348,9 @@ function Write-AuditReportMarkdown {
             if ($Data.WingetError) { AddLine "  - winget update check failed: $($Data.WingetError)" }
         }
     } elseif ($CriticalIssues -gt 0) {
-        AddLine "**Overall: $CriticalIssues critical finding(s) require attention** (Failed checks, vulnerable KEV entries, pending updates, or unresolved errors)"
+        AddLine "**Overall: $CriticalIssues critical finding(s) require attention** (Failed checks, vulnerable KEV entries, pending security/quality updates, or unresolved errors)$unknownKevNote"
+    } elseif ($Counts.KEV_UNKNOWN -gt 0) {
+        AddLine "**Overall: No critical findings, but $($Counts.KEV_UNKNOWN) UNKNOWN KEV entry(ies) require manual verification**"
     } else {
         AddLine "**Overall: No critical findings**"
     }
@@ -330,44 +358,51 @@ function Write-AuditReportMarkdown {
 
     # --- Security Posture Scoring ---
     AddSection "Security Posture Score"
-    AddLine "*Methodology: Transparent, evidence-based scoring. Unknown/incomplete checks reduce coverage but never increase score. Not a certified compliance result.*"
+    AddLine "*Methodology: Transparent, evidence-based scoring. Unknown/incomplete checks reduce coverage and never increase score. Not a certified compliance result.*"
     AddBlank
 
-    # Calculate coverage
-    $totalChecks = if ($Data.Features) { $Data.Features.Count } else { 0 }
-    $completedChecks = if ($Data.Features) { @($Data.Features | Where-Object { $_.Status -notin @('ERROR','UNKNOWN','REQUIRES ELEVATION') }).Count } else { 0 }
+    # Calculate coverage excluding the SEC-ELEV-001 Administrator Privileges context row (R8-02)
+    $controlChecks = if ($Data.Features) { @($Data.Features | Where-Object { $_.CheckId -ne 'SEC-ELEV-001' }) } else { @() }
+    $totalChecks = $controlChecks.Count
+    $completedChecks = @($controlChecks | Where-Object { $_.Status -notin @('ERROR','UNKNOWN','REQUIRES ELEVATION') }).Count
     $coveragePct = if ($totalChecks -gt 0) { [math]::Round(($completedChecks / $totalChecks) * 100) } else { 0 }
 
     # Base score starts at 100, deductions for findings
     $baseScore = 100
-    $deductions = @{}
+    $deductions = [ordered]@{}
 
     # Critical deductions
     if ($Counts.FAIL -gt 0) { $deductions['Failed security checks'] = $Counts.FAIL * 15; $baseScore -= $Counts.FAIL * 15 }
     if ($Counts.VULNERABLE -gt 0) { $deductions['Vulnerable KEV entries'] = $Counts.VULNERABLE * 20; $baseScore -= $Counts.VULNERABLE * 20 }
-    if ($Counts.PendingWindowsUpdates -gt 0) { $deductions['Pending Windows Updates'] = [math]::Min($Counts.PendingWindowsUpdates * 5, 30); $baseScore -= [math]::Min($Counts.PendingWindowsUpdates * 5, 30) }
+    if ($Counts.PendingWindowsUpdates -gt 0) { $deductions['Pending Windows Updates (Security/Quality)'] = [math]::Min($Counts.PendingWindowsUpdates * 5, 30); $baseScore -= [math]::Min($Counts.PendingWindowsUpdates * 5, 30) }
     if ($Counts.AvailableWingetUpdates -gt 0) { $deductions['Available winget updates'] = [math]::Min($Counts.AvailableWingetUpdates * 3, 20); $baseScore -= [math]::Min($Counts.AvailableWingetUpdates * 3, 20) }
 
     # High/Medium deductions
     if ($Counts.ERROR -gt 0) { $deductions['Assessment errors'] = $Counts.ERROR * 10; $baseScore -= $Counts.ERROR * 10 }
-    # Only deduct for security check UNKNOWN, not KEV UNKNOWN (which are expected for historical CVEs without build-line matches)
-    $securityUnknown = $Counts.UNKNOWN - $Counts.KEV_UNKNOWN
-    if ($securityUnknown -gt 0) { $deductions['Unknown/Incomplete checks'] = $securityUnknown * 5; $baseScore -= $securityUnknown * 5 }
-    if ($Counts['REQUIRES ELEVATION'] -gt 0) { $deductions['Requires elevation (incomplete)'] = $Counts['REQUIRES ELEVATION'] * 8; $baseScore -= $Counts['REQUIRES ELEVATION'] * 8 }
-
-    # Coverage penalty
-    if ($coveragePct -lt 100) { $coveragePenalty = [math]::Round((100 - $coveragePct) * 0.5); $deductions['Incomplete coverage'] = $coveragePenalty; $baseScore -= $coveragePenalty }
+    if ($Counts.UNKNOWN -gt 0) { $deductions['Unknown/Incomplete security checks'] = $Counts.UNKNOWN * 5; $baseScore -= $Counts.UNKNOWN * 5 }
+    if ($Counts.KEV_UNKNOWN -gt 0) {
+        $kevUnkDed = [math]::Min($Counts.KEV_UNKNOWN * 2, 10)
+        $deductions['Unverified (UNKNOWN) KEV entries'] = $kevUnkDed
+        $baseScore -= $kevUnkDed
+    }
 
     $finalScore = [math]::Max(0, $baseScore)
 
-    # Determine rating
-    $rating = if ($finalScore -ge 90) { 'A - Strong' } elseif ($finalScore -ge 75) { 'B - Good' } elseif ($finalScore -ge 60) { 'C - Fair' } elseif ($finalScore -ge 40) { 'D - Weak' } else { 'F - Critical' }
+    # Determine rating: when coverage < 100%, report Incomplete instead of a misleading numeric F (R8-02)
+    $scoreDisplay = if ($coveragePct -lt 100) {
+        "**Incomplete (not meaningful at $coveragePct% coverage)**"
+    } else {
+        "**$finalScore / 100**"
+    }
+    $rating = if ($coveragePct -lt 100) {
+        "Incomplete - Run PowerShell as Administrator for full posture score"
+    } elseif ($finalScore -ge 90) { 'A - Strong' } elseif ($finalScore -ge 75) { 'B - Good' } elseif ($finalScore -ge 60) { 'C - Fair' } elseif ($finalScore -ge 40) { 'D - Weak' } else { 'F - Critical' }
 
     AddLine "| Metric | Value |"
     AddLine "| ------ | ----- |"
-    AddLine "| **Security Posture Score** | **$finalScore / 100** |"
+    AddLine "| **Security Posture Score** | $scoreDisplay |"
     AddLine "| Rating | $rating |"
-    AddLine "| Assessment Coverage | $coveragePct% ($completedChecks/$totalChecks checks completed) |"
+    AddLine "| Assessment Coverage | $coveragePct% ($completedChecks/$totalChecks security controls completed) |"
     AddBlank
 
     if ($deductions.Count -gt 0) {
@@ -455,13 +490,27 @@ function Write-AuditReportMarkdown {
     # --- 3. Installed Applications ---
     AddSection "3. Installed Applications"
     if ($Data.Apps -and @($Data.Apps).Count -gt 0) {
-        $covLine = "*Inventory coverage: $($Data.Coverage.TotalCount) applications from $($Data.Coverage.SuccessfulSources -join ', ') (Registry: $($Data.Coverage.RegistryCount), winget: $($Data.Coverage.WingetCount), MSIX/AppX: $($Data.Coverage.MSIXCount))*"
-        $noteLine = "*Note: Current-user registry (HKCU) and current-user MSIX/AppX only; other user profiles not assessed. Deduplication by (Id, Scope, Architecture). Attempted sources: $($Data.Coverage.AttemptedSources -join ', ').*"
+        $uniqueText = if ($null -ne $Data.Coverage.UniqueAppCount) {
+            " ($($Data.Coverage.UniqueAppCount) unique apps, $($Data.Coverage.CrossSourceDuplicateCount) cross-source duplicates)"
+        } else {
+            ""
+        }
+        $covLine = "*Inventory coverage: $($Data.Coverage.TotalCount) records$uniqueText from $($Data.Coverage.SuccessfulSources -join ', ') (Registry: $($Data.Coverage.RegistryCount), winget: $($Data.Coverage.WingetCount), MSIX/AppX: $($Data.Coverage.MSIXCount))*"
+        $noteLine = "*Note: Current-user registry (HKCU) and current-user MSIX/AppX only; other user profiles not assessed. Per-source dedupe by (Id, Scope, Architecture); cross-source duplicates tagged via NormalizedKey/DuplicateOf. Attempted sources: $($Data.Coverage.AttemptedSources -join ', ').*"
         AddLine $covLine
         AddLine $noteLine
         AddBlank
         $appRows = foreach ($a in $Data.Apps) {
-            ,@((Clean $a.Name), ($(if ([string]::IsNullOrWhiteSpace([string]$a.Version)) { "N/A" } else { Clean $a.Version })), (Clean $a.Publisher), (Clean $a.Source), (Clean $a.Scope), (Clean $a.Architecture))
+            $pubRaw = [string]$a.Publisher
+            # Shorten verbose X.509 certificate subjects (e.g. MSIX publishers) to O= or CN= for readability (R8-06)
+            $pubDisplay = if ($pubRaw -match '(?:^|,\s*)O=("[^"]+"|[^,]+)') {
+                $Matches[1].Trim('"')
+            } elseif ($pubRaw -match '(?:^|,\s*)CN=("[^"]+"|[^,]+)') {
+                $Matches[1].Trim('"')
+            } else {
+                $pubRaw
+            }
+            ,@((Clean $a.Name), ($(if ([string]::IsNullOrWhiteSpace([string]$a.Version)) { "N/A" } else { Clean $a.Version })), (Clean $pubDisplay), (Clean $a.Source), (Clean $a.Scope), (Clean $a.Architecture))
         }
         AddTable @("Application","Installed Version","Publisher","Source","Scope","Architecture") $appRows
     } else {
@@ -515,6 +564,15 @@ function Write-AuditReportMarkdown {
             }
             AddTable @("CVE","Title","Date Added","CVSS","Severity","Ransomware","Status","Confidence","Fixed Build","KB") $kevRows
             AddBlank
+            $unknownKevs = @($Data.KevStatus | Where-Object { $_.Status -eq 'UNKNOWN' })
+            if ($unknownKevs.Count -gt 0) {
+                AddLine "**Unknown KEV reasons (manual verification recommended):**"
+                foreach ($uk in $unknownKevs) {
+                    $ukReason = if ($uk.VulnerabilitySourceError) { Clean $uk.VulnerabilitySourceError } elseif ($uk.ConfidenceReason) { Clean $uk.ConfidenceReason } else { 'MSRC data unavailable or inconclusive' }
+                    AddLine "- **$($uk.CVE)**: $ukReason"
+                }
+                AddBlank
+            }
             AddLine "**Status legend:**"
             AddLine "- PATCHED - a fix exists for this build line and the installed build is greater than or equal to the MSRC FixedBuild."
             AddLine "- VULNERABLE - the installed build is below the MSRC FixedBuild, or listed as Known Affected without a parsed FixedBuild."
@@ -593,8 +651,8 @@ function Write-AuditReportMarkdown {
     AddLine ("| CISA KEV | $kevCoverageDesc | Prioritization window, not comprehensive vulnerability assessment. Legacy CVEs (pre-2009) often absent from MSRC catalog. |")
     AddLine "| Windows Updates | Applicable updates via Windows Update Agent (read-only scan) | Does not install updates. Requires admin for complete results on some systems. Policy-restricted sources may limit visibility. |"
     AddLine "| winget Updates | winget repository source only | Does not include Microsoft Store, third-party sources, or non-winget package managers. |"
-    AddLine "| Application Inventory | Registry (HKLM x64/x86, HKCU), winget, MSIX/AppX (current user) | Other user profiles not assessed. Framework packages filtered. Deduplication by (Id, Scope, Architecture). |"
-    AddLine "| Security Features | BitLocker, Secure Boot, TPM, Defender, Firewall | BitLocker requires Pro/Enterprise. TPM/Secure Boot require admin for accurate query. Firewall shows profile state, not per-connection effective policy. |"
+    AddLine "| Application Inventory | Registry (HKLM x64/x86, HKCU), winget, MSIX/AppX (current user) | Other user profiles not assessed. winget/app inventory results can vary with elevation. Framework packages filtered. Per-source dedupe by (Id, Scope, Architecture); cross-source duplicates tagged via NormalizedKey/DuplicateOf. |"
+    AddLine "| Security Features | BitLocker, Device Encryption (Home), Secure Boot, TPM, Defender, Firewall | BitLocker management requires Pro/Enterprise; Home uses Device Encryption. TPM/Secure Boot/encryption checks require admin for accurate query. Firewall shows profile state, not per-connection effective policy. |"
     AddLine "| Application CVEs | NOT ASSESSED | Requires CPE mapping, version normalization, authoritative feeds (NVD, vendor advisories). Not implemented to avoid false precision. |"
     AddBlank
 
@@ -620,14 +678,23 @@ function Write-AuditReportMarkdown {
     AddLine ("| Registry | Installed applications | {0} |" -f $auditDate.ToString('yyyy-MM-dd HH:mm'))
     AddBlank
 
-    # --- Remediation Guidance ---
+    # --- Remediation Guidance (R8-04, R8-05) ---
     AddSection "Recommended Actions"
+    $remediationByCheckId = @{
+        'SEC-DE-001' = 'Enable Device Encryption in Settings > Privacy & security > Device encryption (back up your recovery key to your Microsoft account).'
+        'SEC-BL-001' = 'Enable BitLocker in Settings > Privacy & security > Device encryption / Manage BitLocker and back up your recovery key.'
+        'SEC-SB-001' = 'Enable UEFI Secure Boot in system firmware (UEFI/BIOS settings).'
+        'SEC-TPM-001' = 'Enable TPM 2.0 (fTPM/PTT) in system firmware (UEFI/BIOS settings).'
+        'SEC-WD-001' = 'Enable Windows Defender Real-time protection and update definitions in Windows Security > Virus & threat protection.'
+        'SEC-FW-001' = 'Enable Windows Defender Firewall for all network profiles in Windows Security > Firewall & network protection.'
+    }
     $hasActions = $false
     if ($Data.Features) {
         foreach ($f in $Data.Features) {
             if ($f.Status -eq 'FAIL') {
                 if (-not $hasActions) { $hasActions = $true; AddLine "**Priority actions from failed security checks:**"; AddBlank }
-                AddLine "- **$($f.Name)**: $($f.Reason) - Review evidence and remediate per Microsoft guidance."
+                $guidance = if ($f.CheckId -and $remediationByCheckId.ContainsKey($f.CheckId)) { $remediationByCheckId[$f.CheckId] } else { 'Review evidence and remediate per Microsoft guidance.' }
+                AddLine "- **$($f.Name)**: $($f.Reason) - $guidance"
             }
         }
     }
@@ -635,13 +702,17 @@ function Write-AuditReportMarkdown {
         foreach ($k in $Data.KevStatus) {
             if ($k.Status -like 'VULNERABLE*') {
                 if (-not $hasActions) { $hasActions = $true; AddLine "**Priority actions from vulnerable KEV entries:**"; AddBlank }
-                AddLine "- **$($k.CVE)**: Install KB $($k.KB) (fixed build $($k.FixedBuild)) - Cumulative updates include this fix."
+                AddLine "- **$($k.CVE)**: Install KB $($k.KB) (fixed build $($k.FixedBuild)) via Settings > Windows Update."
             }
         }
     }
     if ($Data.Wu -and $Data.Wu.Status -eq 'AFFECTED') {
         if (-not $hasActions) { $hasActions = $true; AddLine "**Priority actions from pending Windows Updates:**"; AddBlank }
-        AddLine "- Install pending Windows Updates via Settings > Windows Update or 'Install-Module PSWindowsUpdate; Get-WindowsUpdate -Install -AcceptAll -AutoReboot' (requires admin)."
+        if ($Counts.PendingWindowsUpdates -gt 0) {
+            AddLine "- Install pending Windows security/quality updates via Settings > Windows Update (requires admin)."
+        } elseif ($Counts.PendingDriverUpdates -gt 0) {
+            AddLine "- Review optional pending driver updates ($($Counts.PendingDriverUpdates)) via Settings > Windows Update > Advanced options > Optional updates."
+        }
     }
     if ($Data.Updates -and $Data.Updates.Status -eq 'UpdatesAvailable') {
         if (-not $hasActions) { $hasActions = $true; AddLine "**Priority actions from winget updates:**"; AddBlank }
@@ -909,11 +980,16 @@ function Write-AuditReportJson {
         }
     }
     if ($Data.Wu -and $Data.Wu.Status -eq 'AFFECTED') {
+        $wuDesc = if ($Counts.PendingWindowsUpdates -gt 0) {
+            'Install pending Windows security/quality updates via Settings > Windows Update (requires admin).'
+        } else {
+            'Review optional pending driver updates via Settings > Windows Update > Advanced options > Optional updates.'
+        }
         $jsonActions += [PSCustomObject]@{
-            priority   = 'High'
+            priority   = if ($Counts.PendingWindowsUpdates -gt 0) { 'High' } else { 'Low' }
             category   = 'PENDING_WU'
             title      = 'Pending Windows Updates'
-            description = 'Install pending Windows Updates via Settings > Windows Update or Install-Module PSWindowsUpdate; Get-WindowsUpdate -Install -AcceptAll -AutoReboot (requires admin).'
+            description = $wuDesc
             reference  = $null
         }
     }

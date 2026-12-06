@@ -1101,4 +1101,35 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Status | Should -Be 'UNKNOWN'
         $res[0].Confidence | Should -Be 'Low'
     }
+
+    It 'KEV-23 (R8-01): Real MSRC fixture for CVE-2026-85880 (no Windows 11 rows) returns UNKNOWN with explicit reason' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $script:cve85880Fixture = Get-Content (Join-Path $fixturesDir 'msrc-sug-CVE-2026-85880.json') -Raw | ConvertFrom-Json
+        $script:cve85880Fixture._provenance.capturedAtUtc | Should -Not -BeNullOrEmpty
+
+        $script:mockKev85880 = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-85880"
+                    vulnerabilityName          = "Microsoft Windows Heap-Based Buffer Overflow Vulnerability"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-09-08"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKev85880 }
+            elseif ($Uri -like "*affectedProduct*") { return $script:cve85880Fixture }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0
+        $res.Count | Should -Be 1
+        $res[0].Status | Should -Be 'UNKNOWN'
+        $res[0].VulnerabilitySourceError | Should -Match 'Target OS \(Windows 11\) not explicitly listed'
+    }
 }

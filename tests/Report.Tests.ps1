@@ -455,4 +455,76 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         $params['ExitOnCriticalFindings'].DefaultValue | Should -BeNullOrEmpty
         $params['LookbackMonths'].DefaultValue.Value | Should -Be 12
     }
+
+    It 'REP-11 (R8-01): UNKNOWN KEV entries are shown in Executive Summary, Overall line, and Unknown KEV reasons' {
+        Mock Get-KevVulnerabilityStatus {
+            return @(
+                [PSCustomObject]@{
+                    CVE                      = 'CVE-2026-85880'
+                    Title                    = 'Heap Buffer Overflow'
+                    DateAdded                = [datetime]'2026-09-08'
+                    CVSS                     = 'N/A'
+                    Severity                 = 'Unknown'
+                    Vector                   = ''
+                    Ransomware               = 'Unknown'
+                    Status                   = 'UNKNOWN'
+                    Confidence               = 'Low'
+                    ConfidenceReason         = 'Target OS (Windows 11) not explicitly listed in MSRC SUG advisories for CVE-2026-85880'
+                    FixedBuild               = 'N/A'
+                    KB                       = 'N/A'
+                    InstalledUBR             = '10.0.26300.9974'
+                    AffectedProduct          = 'Windows 11'
+                    VulnerabilitySourceError = 'Target OS (Windows 11) not explicitly listed in MSRC SUG advisories for CVE-2026-85880'
+                    ProductsError            = $null
+                    AuditDate                = '2026-12-06'
+                }
+            )
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep11.md')
+        $md | Should -Match '\| KEV Vulnerabilities \(Unknown\) \| 1 \|'
+        $md | Should -Match '1 UNKNOWN KEV entry\(ies\) require manual verification'
+        $md | Should -Match 'Unknown KEV reasons'
+        $md | Should -Match 'CVE-2026-85880.*Target OS \(Windows 11\) not explicitly listed'
+    }
+
+    It 'REP-12 (R8-02/R8-03/R8-05): Incomplete coverage suppresses numeric F score, drivers are informational, and PSWindowsUpdate is never recommended' {
+        Mock Test-SecurityFeature {
+            return @(
+                [PSCustomObject]@{ CheckId = 'SEC-ELEV-001'; Name = 'Administrator Privileges'; Status = 'REQUIRES ELEVATION'; Severity = 'Informational'; Summary = 'Non-admin'; Reason = 'Non-admin'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null },
+                [PSCustomObject]@{ CheckId = 'SEC-BL-001'; Name = 'BitLocker System Volume'; Status = 'REQUIRES ELEVATION'; Severity = 'Informational'; Summary = 'Elev'; Reason = 'Elev'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null },
+                [PSCustomObject]@{ CheckId = 'SEC-WD-001'; Name = 'Windows Defender'; Status = 'PASS'; Severity = 'Informational'; Summary = 'OK'; Reason = 'OK'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null }
+            )
+        }
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{
+                CheckId          = 'SEC-WU-001'
+                Name             = 'Pending Windows Updates'
+                Status           = 'AFFECTED'
+                Severity         = 'Low'
+                Summary          = '1 driver update'
+                Reason           = '1 driver update'
+                Evidence         = @('1 driver update')
+                Source           = 'WUA'
+                Timestamp        = (Get-Date).ToString('o')
+                Confidence       = 'High'
+                Items            = @([PSCustomObject]@{ Title = 'Lenovo Driver'; KB = 'N/A'; Category = 'Drivers'; Severity = 'Unknown'; SizeMB = 1.0 })
+                Error            = $null
+                PendingReboot    = $false
+                SearchCriteria   = 'IsInstalled=0 AND IsHidden=0'
+                SearchResultCode = 2
+            }
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep12.md')
+        # R8-02: 1/2 security controls (50% coverage, excluding SEC-ELEV-001) -> Incomplete score, 0 critical findings
+        $md | Should -Match 'Incomplete \(not meaningful at 50% coverage\)'
+        $md | Should -Match '50% \(1/2 security controls completed\)'
+        # R8-03: Pure driver update is informational, not counted in critical PendingWindowsUpdates
+        $md | Should -Match '\| Pending Windows Updates \(Security/Quality\) \| 0 \|'
+        $md | Should -Match '\| Pending Driver Updates \(Informational\) \| 1 \|'
+        # R8-05: Never recommend third-party PSWindowsUpdate or -AutoReboot
+        $md | Should -Not -Match 'PSWindowsUpdate'
+        $md | Should -Not -Match 'AutoReboot'
+    }
 }

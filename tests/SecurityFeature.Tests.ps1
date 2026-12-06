@@ -163,6 +163,14 @@ Describe "Test-SecurityFeature - M3 Collectors" {
             $r = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-DE-001'
             $r.Status | Should -Be 'REQUIRES ELEVATION'
         }
+
+        It "DE-05 (R8-04): BitLocker is NOT APPLICABLE on Windows Home to prevent double disk-encryption FAIL" {
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Home' } }
+
+            $bl = (Test-SecurityFeature) | Where-Object CheckId -eq 'SEC-BL-001'
+            $bl.Status | Should -Be 'NOT APPLICABLE'
+            $bl.Reason | Should -Match 'Device Encryption'
+        }
     }
 
     Context "Secure Boot (SEC-SB-001)" {

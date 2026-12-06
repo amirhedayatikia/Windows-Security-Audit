@@ -167,7 +167,7 @@ This script is **read-only** and performs no system modifications:
   - **Low confidence (`UNKNOWN`):** Insufficient MSRC metadata (e.g., pre-2009 legacy CVEs or advisories without a matching servicing branch).
 - **Application Inventory cross-source metadata:** `Get-LocalSoftwareInventory` preserves every per-source record and attaches `NormalizedKey` / `DuplicateOf` metadata (Registry > MSIX/AppX > winget, deterministic tie-breaking). Because Registry and winget version strings sometimes differ in format (e.g., `2.56.1` vs `2.56.1.2`), some cross-source duplicates may remain unlinked.
 - **Application CVEs:** Explicitly reported as **`NOT ASSESSED`** in default reports to avoid false precision from heuristic name-to-CPE matching.
-- **Transport security:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence.
+- **Transport & release integrity:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence. Note: `SHA256SUMS.txt` hosted alongside GitHub Release ZIPs verifies download integrity against file corruption (it is not cryptographic code signing).
 
 See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.
 

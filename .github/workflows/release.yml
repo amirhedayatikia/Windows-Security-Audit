@@ -6,16 +6,38 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-release:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
-      - name: Install PSScriptAnalyzer and Pester 6.2.0
+      - name: Verify Tag Matches Manifest Version (R9-01)
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $manifest = Import-PowerShellDataFile -Path '.\win11-cve-audit.psd1' -ErrorAction Stop
+          $ver = [string]$manifest.ModuleVersion
+          $pre = if ($manifest.PrivateData -and $manifest.PrivateData.PSData -and $manifest.PrivateData.PSData.Prerelease) {
+            [string]$manifest.PrivateData.PSData.Prerelease
+          } else { $null }
+
+          $expectedExact = if ($pre) { "v$ver-$pre" } else { "v$ver" }
+          $normalizedTag = if ($tag -match '^(v\d+\.\d+\.\d+)-(.+)$') {
+            "$($Matches[1])-$($Matches[2] -replace '\.', '')"
+          } else { $tag }
+
+          if ($normalizedTag -ne $expectedExact) {
+            throw "Release tag '$tag' does not match win11-cve-audit.psd1 (expected '$expectedExact' or dotted prerelease equivalent)."
+          }
+          Write-Host "[PASS] Tag '$tag' matches manifest version ($expectedExact)"
+
+      - name: Install PSScriptAnalyzer and Pester 6.2.0 (pwsh 7 & PS 5.1)
         shell: pwsh
         run: |
           if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
@@ -25,7 +47,16 @@ jobs:
             Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -ErrorAction Stop
           }
 
-      - name: Release Gate - Lint & Unit Tests
+      - name: Install Pester 6.2.0 for Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object { $_.Version -eq [version]'6.2.0' })) {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser -ErrorAction Stop | Out-Null
+            Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Force -Scope CurrentUser -AllowClobber -SkipPublisherCheck -ErrorAction Stop
+          }
+
+      - name: Release Gate - Lint & Unit Tests (PowerShell 7)
         shell: pwsh
         run: |
           Import-Module PSScriptAnalyzer -ErrorAction Stop
@@ -36,6 +67,14 @@ jobs:
             throw "Release gate failed: $($lint.Count) PSScriptAnalyzer issue(s)"
           }
           .\run-tests.ps1 -Output Normal
+
+      - name: Release Gate - Unit Tests (Windows PowerShell 5.1, R9-02)
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\run-tests.ps1 -Output Normal
+          if ($LASTEXITCODE -ne 0) {
+            throw "Windows PowerShell 5.1 release gate failed with exit code $LASTEXITCODE"
+          }
 
       - name: Package Portable Release ZIP and SHA256SUMS
         shell: pwsh

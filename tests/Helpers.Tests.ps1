@@ -148,9 +148,14 @@ Describe 'Helper Functions Unit Tests (Compare-Version, Lifecycle, AppCve, RestM
         (Compare-Version -Version1 '1.2.3+build.1' -Version2 '1.2.3+build.2') | Should -Be 0
     }
 
-    It 'HELP-06 (R6-06): Get-AuditModuleVersion reads ModuleVersion dynamically from win11-cve-audit.psd1' {
+    It 'HELP-06 (R6-06/R9): Get-AuditModuleVersion reads ModuleVersion + Prerelease dynamically from win11-cve-audit.psd1' {
         $manifestPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'win11-cve-audit.psd1'
-        $expectedVersion = (Import-PowerShellDataFile -Path $manifestPath).ModuleVersion
+        $manifestData = Import-PowerShellDataFile -Path $manifestPath
+        $expectedVersion = if ($manifestData.PrivateData -and $manifestData.PrivateData.PSData -and $manifestData.PrivateData.PSData.Prerelease) {
+            "$($manifestData.ModuleVersion)-$($manifestData.PrivateData.PSData.Prerelease)"
+        } else {
+            [string]$manifestData.ModuleVersion
+        }
 
         $script:AuditModuleVersion = $null
         $actualVersion = Get-AuditModuleVersion
