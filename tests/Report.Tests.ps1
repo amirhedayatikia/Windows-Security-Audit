@@ -517,14 +517,88 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         }
 
         $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep12.md')
-        # R8-02: 1/2 security controls (50% coverage, excluding SEC-ELEV-001) -> Incomplete score, 0 critical findings
+        # R8-02: 1/2 security controls (50% coverage, excluding SEC-ELEV-001) -> Incomplete score
         $md | Should -Match 'Incomplete \(not meaningful at 50% coverage\)'
         $md | Should -Match '50% \(1/2 security controls completed\)'
+        # R10-01: Standard-user elevation gaps must mark audit incomplete, never "No critical findings"
+        $md | Should -Match 'Overall: Audit incomplete'
+        $md | Should -Not -Match 'Overall: No critical findings'
+        $md | Should -Match '1 security check\(s\) require Administrator privileges: BitLocker System Volume'
+        $last = Get-LastAuditResult
+        $last.AuditComplete | Should -Be $false
+        $last.CriticalIssues | Should -Be 0
+        $last.HasCriticalFindings | Should -Be $true
         # R8-03: Pure driver update is informational, not counted in critical PendingWindowsUpdates
         $md | Should -Match '\| Pending Windows Updates \(Security/Quality\) \| 0 \|'
         $md | Should -Match '\| Pending Driver Updates \(Informational\) \| 1 \|'
         # R8-05: Never recommend third-party PSWindowsUpdate or -AutoReboot
         $md | Should -Not -Match 'PSWindowsUpdate'
         $md | Should -Not -Match 'AutoReboot'
+    }
+
+    It 'REP-13 (R10-01): Standard-user REQUIRES ELEVATION produces AUDIT_INCOMPLETE in JSON and AuditComplete=false' {
+        Mock Test-SecurityFeature {
+            return @(
+                [PSCustomObject]@{ CheckId = 'SEC-ELEV-001'; Name = 'Administrator Privileges'; Status = 'REQUIRES ELEVATION'; Severity = 'Informational'; Summary = 'Non-admin'; Reason = 'Non-admin'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null },
+                [PSCustomObject]@{ CheckId = 'SEC-SB-001'; Name = 'Secure Boot'; Status = 'REQUIRES ELEVATION'; Severity = 'Informational'; Summary = 'Elev'; Reason = 'Elev'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null },
+                [PSCustomObject]@{ CheckId = 'SEC-TPM-001'; Name = 'TPM 2.0'; Status = 'REQUIRES ELEVATION'; Severity = 'Informational'; Summary = 'Elev'; Reason = 'Elev'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null },
+                [PSCustomObject]@{ CheckId = 'SEC-WD-001'; Name = 'Windows Defender'; Status = 'PASS'; Severity = 'Informational'; Summary = 'OK'; Reason = 'OK'; Evidence = @(); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null }
+            )
+        }
+
+        $jsonText = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep13.json') -Format JSON
+        $parsed = $jsonText | ConvertFrom-Json
+        $parsed.auditMetadata.auditComplete | Should -Be $false
+        $parsed.executiveSummary.auditComplete | Should -Be $false
+        $parsed.executiveSummary.overallStatus | Should -Be 'AUDIT_INCOMPLETE'
+        ($parsed.auditMetadata.auditErrors -join '; ') | Should -Match '2 security check\(s\) require Administrator privileges: Secure Boot, TPM 2\.0'
+
+        $last = Get-LastAuditResult
+        $last.AuditComplete | Should -Be $false
+        $last.CriticalIssues | Should -Be 0
+        $last.HasCriticalFindings | Should -Be $true
+    }
+
+    It 'REP-14 (R10-05): Mixed driver and security/quality Windows Updates are counted separately' {
+        Mock Get-PendingWindowsUpdate {
+            return [PSCustomObject]@{
+                CheckId          = 'SEC-WU-001'
+                Name             = 'Pending Windows Updates'
+                Status           = 'AFFECTED'
+                Severity         = 'High'
+                Summary          = '2 updates pending'
+                Reason           = '2 updates pending'
+                Evidence         = @('2 updates pending')
+                Source           = 'WUA'
+                Timestamp        = (Get-Date).ToString('o')
+                Confidence       = 'High'
+                Items            = @(
+                    [PSCustomObject]@{ Title = 'Lenovo System Firmware Driver'; KB = 'N/A'; Category = 'Drivers'; Severity = 'Unknown'; SizeMB = 2.5 },
+                    [PSCustomObject]@{ Title = '2026-12 Cumulative Security Update for Windows 11'; KB = 'KB5050009'; Category = 'Security Updates'; Severity = 'Important'; SizeMB = 450.0 }
+                )
+                Error            = $null
+                PendingReboot    = $false
+                SearchCriteria   = 'IsInstalled=0 AND IsHidden=0'
+                SearchResultCode = 2
+            }
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep14.md')
+        $md | Should -Match '\| Pending Windows Updates \(Security/Quality\) \| 1 \|'
+        $md | Should -Match '\| Pending Driver Updates \(Informational\) \| 1 \|'
+        $last = Get-LastAuditResult
+        $last.AuditComplete | Should -Be $true
+        $last.CriticalIssues | Should -Be 1
+    }
+
+    It 'REP-15 (R10-04): Failed Device Encryption remediation mentions Windows hardware prerequisites' {
+        Mock Test-SecurityFeature {
+            return @(
+                [PSCustomObject]@{ CheckId = 'SEC-DE-001'; Name = 'Device Encryption (Home)'; Status = 'FAIL'; Severity = 'High'; Summary = 'Off'; Reason = 'Device Encryption is not enabled on C:'; Evidence = @('ProtectionStatus: 0'); Source = 'Test'; Timestamp = (Get-Date).ToString('o'); Confidence = 'High'; Items = @(); Error = $null }
+            )
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep15.md')
+        $md | Should -Match 'hardware prerequisites for Device Encryption'
     }
 }

@@ -171,6 +171,25 @@ Describe "Test-SecurityFeature - M3 Collectors" {
             $bl.Status | Should -Be 'NOT APPLICABLE'
             $bl.Reason | Should -Match 'Device Encryption'
         }
+
+        It "DE-06 (R10-05): Home vs Pro unencrypted host each produce exactly one disk-encryption FAIL (no double penalty)" {
+            # Home unencrypted: SEC-BL-001 NOT APPLICABLE, SEC-DE-001 FAIL
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Home' } }
+            Mock Get-SecurityFeatureEncryptableVolume { return @([PSCustomObject]@{ DeviceID = 'C:' }) }
+            Mock Get-SecurityFeatureEncryptableVolumeStatus { return [PSCustomObject]@{ ProtectionStatus = 0 } }
+            $homeRes = Test-SecurityFeature
+            ($homeRes | Where-Object CheckId -eq 'SEC-BL-001').Status | Should -Be 'NOT APPLICABLE'
+            ($homeRes | Where-Object CheckId -eq 'SEC-DE-001').Status | Should -Be 'FAIL'
+
+            # Pro unencrypted: SEC-BL-001 FAIL, SEC-DE-001 NOT APPLICABLE
+            Mock Get-SecurityFeatureOS { return [PSCustomObject]@{ Caption = 'Microsoft Windows 11 Pro' } }
+            Mock Get-SecurityFeatureBitLockerVolume {
+                return [PSCustomObject]@{ ProtectionStatus = 'Off'; VolumeStatus = 'FullyDecrypted'; EncryptionMethod = 'None'; VolumeType = 'OperatingSystem'; KeyProtector = @() }
+            }
+            $proRes = Test-SecurityFeature
+            ($proRes | Where-Object CheckId -eq 'SEC-BL-001').Status | Should -Be 'FAIL'
+            ($proRes | Where-Object CheckId -eq 'SEC-DE-001').Status | Should -Be 'NOT APPLICABLE'
+        }
     }
 
     Context "Secure Boot (SEC-SB-001)" {

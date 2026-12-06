@@ -133,8 +133,13 @@ jobs:
         env:
           PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
         run: |
+          $tag = $env:GITHUB_REF_NAME
+          $isPrerelease = ($tag -match '-')
           if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) {
-            Write-Warning "PSGALLERY_API_KEY secret is not configured; skipping PowerShell Gallery publish."
+            if (-not $isPrerelease) {
+              throw "PSGALLERY_API_KEY secret is required for stable release tag '$tag' (configure it in GitHub Environment 'psgallery')."
+            }
+            Write-Warning "PSGALLERY_API_KEY secret is not configured; skipping PowerShell Gallery publish for prerelease tag '$tag'."
             exit 0
           }
           if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {

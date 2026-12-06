@@ -94,11 +94,24 @@ function Get-AuditData {
         $auditComplete = $false
     }
 
-    # Track Windows Update errors for audit completeness
+    # Track security checks skipped due to missing Administrator privileges (R10-01)
+    if ($features -and $features.Count -gt 0) {
+        $elevControls = @($features | Where-Object { $_.CheckId -ne 'SEC-ELEV-001' -and $_.Status -eq 'REQUIRES ELEVATION' })
+        if ($elevControls.Count -gt 0) {
+            $elevNames = @($elevControls | ForEach-Object { $_.Name })
+            $collectionFailures += "$($elevControls.Count) security check(s) require Administrator privileges: $($elevNames -join ', ')"
+            $auditComplete = $false
+        }
+    }
+
+    # Track Windows Update errors or elevation requirements for audit completeness
     $wuError = $null
     if ($wu -and $wu.Status -eq 'ERROR') {
         $wuError = $wu.Error
         $collectionFailures += "Windows Update check failed: $wuError"
+        $auditComplete = $false
+    } elseif ($wu -and $wu.Status -eq 'REQUIRES ELEVATION') {
+        $collectionFailures += "Windows Update check requires Administrator privileges: $($wu.Reason)"
         $auditComplete = $false
     }
 
@@ -418,8 +431,8 @@ function Write-AuditReportMarkdown {
     AddLine "**Methodology Notes:**"
     AddLine "- Score starts at 100; deductions for findings (never increased by unknowns)"
     AddLine "- Critical: Failed checks (-15), Vulnerable KEV (-20 each), Pending updates (-5 each, max -30)"
-    AddLine "- High: Errors (-10), Requires elevation (-8), Unknown checks (-5)"
-    AddLine "- Coverage penalty: 0.5 points per % below 100% completion"
+    AddLine "- High/Medium: Errors (-10), Unknown checks (-5), Unverified KEV entries (-2 each, max -10)"
+    AddLine "- Incomplete coverage (< 100% security controls completed) suppresses the numeric score and marks the audit incomplete"
     AddLine "- Score floor: 0; ceiling: 100 (only with zero findings + full coverage)"
     AddLine "- **Not a certified compliance result** - for prioritization guidance only"
     AddLine "- Unknown/incomplete checks reduce coverage but never increase score"
@@ -681,7 +694,7 @@ function Write-AuditReportMarkdown {
     # --- Remediation Guidance (R8-04, R8-05) ---
     AddSection "Recommended Actions"
     $remediationByCheckId = @{
-        'SEC-DE-001' = 'Enable Device Encryption in Settings > Privacy & security > Device encryption (back up your recovery key to your Microsoft account).'
+        'SEC-DE-001' = 'Enable Device Encryption in Settings > Privacy & security > Device encryption (back up your recovery key to your Microsoft account). If the option is missing, this device does not meet Microsoft hardware prerequisites for Device Encryption (TPM 2.0 / Modern Standby).'
         'SEC-BL-001' = 'Enable BitLocker in Settings > Privacy & security > Device encryption / Manage BitLocker and back up your recovery key.'
         'SEC-SB-001' = 'Enable UEFI Secure Boot in system firmware (UEFI/BIOS settings).'
         'SEC-TPM-001' = 'Enable TPM 2.0 (fTPM/PTT) in system firmware (UEFI/BIOS settings).'

@@ -1,5 +1,7 @@
 # Windows 11 CVE Security Audit
 
+[![CI](https://github.com/amirhedayatikia/Windows-Security-Audit/actions/workflows/powershell.yml/badge.svg)](https://github.com/amirhedayatikia/Windows-Security-Audit/actions/workflows/powershell.yml)
+[![PowerShell Gallery](https://img.shields.io/powershellgallery/v/win11-cve-audit?include_prereleases&label=PSGallery)](https://www.powershellgallery.com/packages/win11-cve-audit)
 [![Security Policy](https://img.shields.io/badge/Security-Policy-blue)](SECURITY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-blue)](https://learn.microsoft.com/powershell)
@@ -85,6 +87,17 @@ The audit generates a `security-audit-report.md` containing all sections above. 
 - **Executive summary table** — Counts by outcome for quick triage
 - **Remediation guidance** — Concrete next steps for each finding
 
+## Architecture & Verdict Rules
+
+The module follows a linear, read-only pipeline (`win11-cve-audit.ps1` -> `New-AuditReport`):
+
+1. **Collect (`Get-AuditData`)** — Runs six independent collectors: OS build/UBR, 7 security feature checks, multi-source software inventory (Registry, winget, MSIX/AppX), CISA KEV + MSRC SUG patch comparison, winget updates, and Windows Update Agent (COM). Any collector error, missing required input, or `REQUIRES ELEVATION` security/WU check records a `CollectionFailures` entry and sets `AuditComplete = $false`.
+2. **Count (`Get-AuditCount`)** — Aggregates per-status counts. Critical issues comprise `FAIL` security checks, `VULNERABLE` KEV entries, pending security/quality Windows Updates (excluding pure optional drivers), available winget updates, and unresolved `ERROR` states.
+3. **Render (`Write-AuditReportMarkdown` / `Write-AuditReportJson`)** — Produces Markdown or schema `win11-cve-audit-report-v1` JSON with strict verdict precedence:
+   - **`AUDIT_INCOMPLETE` (exit `2` with `-ExitOnCriticalFindings`)** — Any collector failed or any required security check was skipped due to missing Administrator privileges. Numeric posture score is suppressed when control coverage is below 100%.
+   - **`CRITICAL_FINDINGS` (exit `1`)** — Audit completed, one or more critical issues require attention.
+   - **`NO_CRITICAL_FINDINGS` (exit `0`)** — Audit completed with zero critical findings (any `UNKNOWN` KEV entries are still surfaced explicitly for manual verification).
+
 ## Project Structure
 
 ```
@@ -135,6 +148,15 @@ Windows-Security-Audit/
 
 ## Installation
 
+### Option 1: PowerShell Gallery (Recommended)
+```powershell
+Install-Module -Name win11-cve-audit -Scope CurrentUser -AllowPrerelease
+Import-Module win11-cve-audit
+New-AuditReport -OutputPath ".\security-audit-report.md"
+```
+*(Omit `-AllowPrerelease` once a stable release is published.)*
+
+### Option 2: GitHub Release ZIP or Git Clone
 1. Clone or download the repository:
    ```powershell
    git clone https://github.com/amirhedayatikia/Windows-Security-Audit.git
@@ -167,20 +189,20 @@ This script is **read-only** and performs no system modifications:
   - **Low confidence (`UNKNOWN`):** Insufficient MSRC metadata (e.g., pre-2009 legacy CVEs or advisories without a matching servicing branch).
 - **Application Inventory cross-source metadata:** `Get-LocalSoftwareInventory` preserves every per-source record and attaches `NormalizedKey` / `DuplicateOf` metadata (Registry > MSIX/AppX > winget, deterministic tie-breaking). Because Registry and winget version strings sometimes differ in format (e.g., `2.56.1` vs `2.56.1.2`), some cross-source duplicates may remain unlinked.
 - **Application CVEs:** Explicitly reported as **`NOT ASSESSED`** in default reports to avoid false precision from heuristic name-to-CPE matching.
-- **Transport & release integrity:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence. Note: `SHA256SUMS.txt` hosted alongside GitHub Release ZIPs verifies download integrity against file corruption (it is not cryptographic code signing).
+- **Transport & release integrity:** TLS 1.2+ enabled for all HTTPS connections via `Invoke-AuditRestMethod`; no telemetry or persistence. Note: `SHA256SUMS.txt` hosted alongside GitHub Release ZIPs verifies download integrity against file corruption (it is not cryptographic code signing). The PowerShell Gallery package (`win11-cve-audit`) distributes the same unsigned module scripts as the GitHub Release ZIP.
 
 See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.
 
 ## Tests
 
-Regression tests live under `tests/` (9 files, 115 tests) and run under Pester 6.2.0:
+Regression tests live under `tests/` (9 files, 123 tests) and run under Pester 6.2.0:
 
 | Test file | Covers |
 |-----------|--------|
 | `tests/Winget.Tests.ps1` | winget output parsing, source agreements, timeout, and failure paths |
 | `tests/Report.Tests.ps1` | assessment result model, counters, hermetic per-collector failures, entry-script AST contract |
-| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-22`), real MSRC SUG/KEV fixtures (`_provenance`), shared servicing branches, `productStatus` |
-| `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (34 tests) |
+| `tests/Kev.Tests.ps1` | KEV vulnerability status (`KEV-01..KEV-23`), real MSRC SUG/KEV fixtures (`_provenance`), shared servicing branches, `productStatus` |
+| `tests/SecurityFeature.Tests.ps1` | all 7 security feature collectors via mockable wrappers (36 tests) |
 | `tests/Syntax.Tests.ps1` | AST syntax validation for all `.ps1`/`.psm1`/`.psd1` files + broken-file self-test |
 | `tests/Inventory.Tests.ps1` | multi-source inventory dedupe, `NormalizedKey`/`DuplicateOf` cross-source metadata, failures |
 | `tests/BuildInfo.Tests.ps1` | Windows build info, missing UBR, ARM64, channel detection |
