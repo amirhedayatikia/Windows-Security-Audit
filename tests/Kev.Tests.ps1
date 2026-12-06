@@ -1237,4 +1237,66 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $res[0].Status | Should -Be 'UNKNOWN'
         $res[0].Confidence | Should -Be 'Low'
     }
+
+    It 'KEV-26: Windows Server 2025 (26100) resolves older Server 2012-2022 MSRC advisories and legacy Server 2003/2008 NVD CPEs to NOT APPLICABLE' {
+        $fixturesDir = Join-Path $PSScriptRoot 'fixtures'
+        $script:cve85880FixtureSrv = Get-Content (Join-Path $fixturesDir 'msrc-sug-CVE-2026-85880.json') -Raw | ConvertFrom-Json
+
+        $script:mockKevServer = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2026-85880"
+                    vulnerabilityName          = "Older Server Only Advisory"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-09-08"
+                    knownRansomwareCampaignUse = "Unknown"
+                },
+                @{
+                    cveID                      = "CVE-2008-4250"
+                    vulnerabilityName          = "Legacy Server 2003/2008 Advisory"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-05-20"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockNvdSrvLegacy = [PSCustomObject]@{
+            vulnerabilities = @(
+                [PSCustomObject]@{
+                    cve = [PSCustomObject]@{
+                        id         = "CVE-2008-4250"
+                        vulnStatus = "Analyzed"
+                        configurations = @(
+                            [PSCustomObject]@{
+                                nodes = @(
+                                    [PSCustomObject]@{
+                                        cpeMatch = @(
+                                            [PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_server_2003:*:sp2:*:*:*:*:*:*" },
+                                            [PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_server_2008:*:*:*:*:*:*:*:*" }
+                                        )
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevServer }
+            elseif ($Uri -like "*CVE-2026-85880*") { return $script:cve85880FixtureSrv }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*services.nvd.nist.gov*") { return $script:mockNvdSrvLegacy }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $srv2025 = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
+        $res = Get-KevVulnerabilityStatus -BuildInfo $srv2025 -IsServer $true -LookbackMonths 0
+        $res.Count | Should -Be 2
+        ($res | Where-Object CVE -eq 'CVE-2026-85880').Status | Should -Be 'NOT APPLICABLE'
+        ($res | Where-Object CVE -eq 'CVE-2008-4250').Status | Should -Be 'NOT APPLICABLE'
+    }
 }
