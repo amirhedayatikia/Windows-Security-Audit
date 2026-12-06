@@ -48,6 +48,7 @@ $env:PSModulePath/
 # Project working documents - local only
 *.md
 !README.md
+!CHANGELOG.md
 !SECURITY.md
 !CONTRIBUTING.md
 !CODE_OF_CONDUCT.md
