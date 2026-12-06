@@ -100,6 +100,7 @@ jobs:
           $sumsPath = Join-Path $outDir "SHA256SUMS.txt"
           Set-Content -Path $sumsPath -Value "$hash  $zipName" -Encoding Ascii
 
+          Write-Output "PKG_DIR=$pkgDir" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Output "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Output "SUMS_PATH=$sumsPath" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "Packaged $zipName (SHA256: $hash)"
@@ -125,3 +126,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "gh release create failed with exit code $LASTEXITCODE"
           }
+
+      - name: Publish to PowerShell Gallery
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) {
+            Write-Warning "PSGALLERY_API_KEY secret is not configured; skipping PowerShell Gallery publish."
+            exit 0
+          }
+          if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser -ErrorAction Stop | Out-Null
+          }
+          Test-ModuleManifest -Path (Join-Path $env:PKG_DIR 'win11-cve-audit.psd1') -ErrorAction Stop | Out-Null
+          Publish-Module -Path $env:PKG_DIR -NuGetApiKey $env:PSGALLERY_API_KEY -Repository PSGallery -Force -ErrorAction Stop
+          Write-Host "[PASS] Published module to PowerShell Gallery"
