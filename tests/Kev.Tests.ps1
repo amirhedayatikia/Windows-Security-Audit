@@ -75,7 +75,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $result.Count | Should -Be 3
         $result[0].CVE | Should -Be "CVE-2025-59230"
         $result[1].CVE | Should -Be "CVE-2026-96951"
@@ -129,7 +129,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $patched = @($result | Where-Object { $_.Status -eq 'PATCHED' })
         $patched.Count | Should -Be 1
         $patched[0].FixedBuild | Should -Be "10.0.26100.33650"
@@ -288,7 +288,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $unknown = @($result | Where-Object { $_.Status -eq 'UNKNOWN' })
         $unknown.Count | Should -Be 1
         $unknown[0].VulnerabilitySourceError | Should -Match "No MSRC FixedBuild found for build line 10.0.26100"
@@ -341,7 +341,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $unknown = @($result | Where-Object { $_.Status -eq 'UNKNOWN' })
         $unknown.Count | Should -Be 1
         $unknown[0].VulnerabilitySourceError | Should -Match "No MSRC FixedBuild found for build line 10.0.26100"
@@ -394,7 +394,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $notAffected = @($result | Where-Object { $_.Status -eq 'NOT AFFECTED' })
         $notAffected.Count | Should -Be 1
         $notAffected[0].VulnerabilitySourceError | Should -BeNullOrEmpty
@@ -409,7 +409,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             throw "Network error"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $unknown = @($result | Where-Object { $_.Status -eq 'UNKNOWN' })
         $unknown.Count | Should -Be 1
         $unknown[0].VulnerabilitySourceError | Should -Match "MSRC SUG API lookup error"
@@ -429,10 +429,10 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             }
         }
 
-        { Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 } | Should -Throw "Failed to retrieve CISA KEV catalog*"
+        { Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue } | Should -Throw "Failed to retrieve CISA KEV catalog*"
     }
 
-    It 'KEV-09: KB numeric strings normalize to KB<digits>' {
+    It 'KEV-09: KB numeric strings normalize to KB-prefixed format (KB5050009)' {
         $script:mockKevFeed = @{
             vulnerabilities = @(
                 @{
@@ -479,7 +479,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $patched = @($result | Where-Object { $_.Status -eq 'PATCHED' })
         $patched.Count | Should -Be 1
         $patched[0].KB | Should -Be "KB5050009"
@@ -532,7 +532,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
             FullBuild    = "10.0.26100.33828"
         }
 
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $patched = @($result | Where-Object { $_.Status -eq 'PATCHED' })
         $patched.Count | Should -Be 1
         $patched[0].Ransomware | Should -Be "Known"
@@ -574,7 +574,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         }
 
         $mockBuildInfo = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $result.Count | Should -Be 1
         $result[0].Status | Should -Be 'VULNERABLE'
         $result[0].FixedBuild | Should -Be '10.0.26100.35000'
@@ -623,7 +623,7 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         }
 
         $mockBuildInfo = [PSCustomObject]@{ BuildNumber = 26100; UBR = 33828; FullBuild = "10.0.26100.33828" }
-        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0
+        $result = Get-KevVulnerabilityStatus -BuildInfo $mockBuildInfo -LookbackMonths 0 -WarningAction SilentlyContinue
         $result.Count | Should -Be 1
         $result[0].Status | Should -Be 'PATCHED'
         $result[0].KB | Should -Be 'KB5069999'
