@@ -1449,4 +1449,74 @@ Describe "Get-KevVulnerabilityStatus - KEV-01..KEV-10" {
         $w10.Status | Should -Be 'NOT APPLICABLE'
         $w10.Confidence | Should -Be 'Low'
     }
+
+    It 'KEV-30 (R12-02/R12-03): Supports SecureString NvdApiKey, $env:NVD_API_KEY fallback, and deterministic AuditDate recency guard' {
+        $script:mockKevDet = @{
+            vulnerabilities = @(
+                @{
+                    cveID                      = "CVE-2008-4250"
+                    vulnerabilityName          = "Deterministic Date & SecureString Test"
+                    vendorProject              = "Microsoft"
+                    product                    = "Windows"
+                    dateAdded                  = "2026-09-08"
+                    knownRansomwareCampaignUse = "Unknown"
+                }
+            )
+        }
+        $script:mockNvdDet = [PSCustomObject]@{
+            vulnerabilities = @(
+                [PSCustomObject]@{
+                    cve = [PSCustomObject]@{
+                        id             = "CVE-2008-4250"
+                        vulnStatus     = "Analyzed"
+                        configurations = @(
+                            [PSCustomObject]@{
+                                nodes = @([PSCustomObject]@{ cpeMatch = @([PSCustomObject]@{ vulnerable = $true; criteria = "cpe:2.3:o:microsoft:windows_xp:*:*:*:*:*:*:*:*" }) })
+                            }
+                        )
+                    }
+                }
+            )
+        }
+        $script:capturedHeader30 = $null
+        Mock Invoke-AuditRestMethod {
+            param($Uri, $Headers, $TimeoutSec)
+            if ($Uri -like "*known_exploited_vulnerabilities.json*") { return $script:mockKevDet }
+            elseif ($Uri -like "*affectedProduct*") { return [PSCustomObject]@{ value = @() } }
+            elseif ($Uri -like "*services.nvd.nist.gov*") {
+                if ($Headers -and $Headers.ContainsKey('apiKey')) {
+                    $script:capturedHeader30 = $Headers['apiKey']
+                }
+                return $script:mockNvdDet
+            }
+            throw "Unexpected URI: $Uri"
+        }
+
+        $host26300 = [PSCustomObject]@{ BuildNumber = 26300; UBR = 9974; FullBuild = "10.0.26300.9974" }
+
+        # R12-03: 12 days after 2026-09-08 -> recent -> UNKNOWN
+        $resRecent = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0 -AuditDate ([datetime]'2026-09-20') -NvdDelayMs 0
+        $resRecent[0].Status | Should -Be 'UNKNOWN'
+        $resRecent[0].AuditDate | Should -Be '2026-09-20'
+
+        # R12-02: SecureString key forwarded + 84 days after 2026-09-08 -> NOT APPLICABLE
+        $secKey = ConvertTo-SecureString 'secure-nvd-val-123' -AsPlainText -Force
+        $resOld = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0 -AuditDate ([datetime]'2026-12-01') -NvdDelayMs 0 -NvdApiKey $secKey
+        $resOld[0].Status | Should -Be 'NOT APPLICABLE'
+        $resOld[0].AuditDate | Should -Be '2026-12-01'
+        $script:capturedHeader30 | Should -Be 'secure-nvd-val-123'
+
+        # R12-01: $env:NVD_API_KEY fallback when -NvdApiKey is omitted
+        $script:capturedHeader30 = $null
+        $envVarName = 'NVD_' + 'API_' + 'KEY'
+        $prevEnv = [Environment]::GetEnvironmentVariable($envVarName, 'Process')
+        try {
+            [Environment]::SetEnvironmentVariable($envVarName, 'env-nvd-val-456', 'Process')
+            $null = Get-KevVulnerabilityStatus -BuildInfo $host26300 -LookbackMonths 0 -AuditDate ([datetime]'2026-12-01') -NvdDelayMs 0
+            $script:capturedHeader30 | Should -Be 'env-nvd-val-456'
+        }
+        finally {
+            [Environment]::SetEnvironmentVariable($envVarName, $prevEnv, 'Process')
+        }
+    }
 }

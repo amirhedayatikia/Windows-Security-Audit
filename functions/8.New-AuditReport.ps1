@@ -19,7 +19,12 @@ function Get-AuditData {
     [CmdletBinding()]
     param(
         [ValidateRange(0, 120)]
-        [int]$LookbackMonths = 12
+        [int]$LookbackMonths = 12,
+        [object]$NvdApiKey,
+        [ValidateRange(0, 100)]
+        [int]$MaxNvdLookups = 5,
+        [ValidateRange(0, 365)]
+        [int]$NotApplicableMinAgeDays = 45
     )
 
     $auditDate = Get-Date
@@ -71,10 +76,14 @@ function Get-AuditData {
         try {
             $isServer = [bool]($build.OSCaption -match 'Server')
             $kevParams = @{
-                BuildInfo = $build
-                LookbackMonths = $LookbackMonths
-                ErrorAction = 'Stop'
+                BuildInfo               = $build
+                LookbackMonths          = $LookbackMonths
+                AuditDate               = $auditDate
+                MaxNvdLookups           = $MaxNvdLookups
+                NotApplicableMinAgeDays = $NotApplicableMinAgeDays
+                ErrorAction             = 'Stop'
             }
+            if ($null -ne $NvdApiKey) { $kevParams.Add('NvdApiKey', $NvdApiKey) }
             if ($isServer) { $kevParams.IsServer = $true }
             $kevStatus = Get-KevVulnerabilityStatus @kevParams
             $kevStatus = @($kevStatus)
@@ -1079,11 +1088,22 @@ function New-AuditReport {
         [ValidateRange(0, 120)]
         [int]$LookbackMonths = 12,
         [ValidateSet('Markdown','JSON')]
-        [string]$Format = 'Markdown'
+        [string]$Format = 'Markdown',
+        [object]$NvdApiKey,
+        [ValidateRange(0, 100)]
+        [int]$MaxNvdLookups = 5,
+        [ValidateRange(0, 365)]
+        [int]$NotApplicableMinAgeDays = 45
     )
 
     # Collect -> count -> render -> write -> return
-    $Data = Get-AuditData -LookbackMonths $LookbackMonths
+    $dataParams = @{
+        LookbackMonths          = $LookbackMonths
+        MaxNvdLookups           = $MaxNvdLookups
+        NotApplicableMinAgeDays = $NotApplicableMinAgeDays
+    }
+    if ($null -ne $NvdApiKey) { $dataParams.Add('NvdApiKey', $NvdApiKey) }
+    $Data = Get-AuditData @dataParams
     $CountResult = Get-AuditCount -Data $Data
     $Counts = $CountResult.Counts
     $CriticalIssues = $CountResult.CriticalIssues

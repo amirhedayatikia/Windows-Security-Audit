@@ -60,6 +60,10 @@ powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -OutputPath ".\
 
 # CI/automation mode with distinct exit codes (0 = clean, 1 = findings, 2 = audit incomplete)
 powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -NonInteractive -ExitOnCriticalFindings
+
+# Optional NVD API key for legacy KEV fallback (prefer $env:NVD_API_KEY so the key stays out of shell history)
+$env:NVD_API_KEY = "<your-nvd-api-key>"
+powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -NonInteractive -MaxNvdLookups 10 -NotApplicableMinAgeDays 45
 ```
 
 ### Import as Module

@@ -451,6 +451,9 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
         $params.ContainsKey('RunTests') | Should -Be $true
         $params.ContainsKey('NonInteractive') | Should -Be $true
         $params.ContainsKey('ExitOnCriticalFindings') | Should -Be $true
+        $params.ContainsKey('NvdApiKey') | Should -Be $true
+        $params.ContainsKey('MaxNvdLookups') | Should -Be $true
+        $params.ContainsKey('NotApplicableMinAgeDays') | Should -Be $true
         $params['ExitOnCriticalFindings'].StaticType.Name | Should -Be 'SwitchParameter'
         $params['ExitOnCriticalFindings'].DefaultValue | Should -BeNullOrEmpty
         $params['LookbackMonths'].DefaultValue.Value | Should -Be 12
@@ -600,5 +603,26 @@ Describe "New-AuditReport & Get-AuditData - REP-01..REP-07" {
 
         $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep15.md')
         $md | Should -Match 'hardware prerequisites for Device Encryption'
+    }
+
+    It 'REP-16 (R12-01/R12-02): New-AuditReport passes NVD options to KEV collector and never writes NvdApiKey to Markdown or JSON output' {
+        $sentinel = 'NEVER-LEAK-NVD-KEY-987654'
+        $secKey = ConvertTo-SecureString $sentinel -AsPlainText -Force
+        $script:seenMaxNvd = $null
+        $script:seenMinAge = $null
+        Mock Get-KevVulnerabilityStatus {
+            param($BuildInfo, $LookbackMonths, $IsServer, $AuditDate, $MaxNvdLookups, $NotApplicableMinAgeDays, $NvdApiKey)
+            $script:seenMaxNvd = $MaxNvdLookups
+            $script:seenMinAge = $NotApplicableMinAgeDays
+            return @()
+        }
+
+        $md = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep16.md') -NvdApiKey $secKey -MaxNvdLookups 3 -NotApplicableMinAgeDays 60
+        $json = New-AuditReport -OutputPath (Join-Path $TestDrive 'rep16.json') -Format JSON -NvdApiKey $secKey -MaxNvdLookups 3 -NotApplicableMinAgeDays 60
+
+        $script:seenMaxNvd | Should -Be 3
+        $script:seenMinAge | Should -Be 60
+        $md | Should -Not -Match $sentinel
+        $json | Should -Not -Match $sentinel
     }
 }

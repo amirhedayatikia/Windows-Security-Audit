@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **KEV `NOT APPLICABLE` Confirmation & Guards (`R10-02`, `R11-01..03`)**: Added NVD API v2.0 secondary confirmation for legacy CVEs absent from MSRC SUG (0 rows, with optional `-NvdApiKey`, polite delay, and per-run `-MaxNvdLookups` cap), plus MSRC older-OS-family and strictly older versioned OS build-line classification as `NOT APPLICABLE` (`Low` confidence) with explicit provenance notes and a 45-day recency guard (recent KEVs stay `UNKNOWN`).
+- **KEV `NOT APPLICABLE` Confirmation & Guards (`R10-02`, `R11-01..03`, `R12-01..03`)**: Added NVD API v2.0 secondary confirmation for legacy CVEs absent from MSRC SUG (0 rows, with optional `-NvdApiKey` accepting `[SecureString]` or `$env:NVD_API_KEY`, polite delay, and per-run `-MaxNvdLookups` cap exposed on `win11-cve-audit.ps1` and `New-AuditReport`), plus MSRC older-OS-family and strictly older versioned OS build-line classification as `NOT APPLICABLE` (`Low` confidence) with explicit provenance notes and a deterministic `-AuditDate` 45-day recency guard (recent KEVs stay `UNKNOWN`).
 - **Public Architecture Summary & Badges (`README.md`)**: Added CI and PowerShell Gallery badges, `Install-Module` instructions, and an Architecture & Verdict Rules overview.
 
 ### Changed
