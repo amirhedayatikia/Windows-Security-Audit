@@ -24,7 +24,8 @@ function Get-AuditData {
         [ValidateRange(0, 100)]
         [int]$MaxNvdLookups = 5,
         [ValidateRange(0, 365)]
-        [int]$NotApplicableMinAgeDays = 45
+        [int]$NotApplicableMinAgeDays = 45,
+        [switch]$SkipKev
     )
 
     $auditDate = Get-Date
@@ -32,6 +33,16 @@ function Get-AuditData {
 
     # --- Collect all assessment data ---
     $collectionFailures = @()
+
+    # Detect execution context & process bitness (RA-02)
+    $execCtx = if (Get-Command Get-AuditExecutionContext -ErrorAction SilentlyContinue) {
+        Get-AuditExecutionContext
+    } else {
+        $null
+    }
+    if ($execCtx -and $execCtx.Is64BitOS -and -not $execCtx.Is64BitProcess) {
+        $collectionFailures += '32-bit PowerShell on 64-bit Windows: TPM/BitLocker/Defender checks unreliable'
+    }
 
     $build = Get-WindowsBuildInfo -ErrorAction SilentlyContinue
     if (-not $build) {
@@ -64,11 +75,13 @@ function Get-AuditData {
         $collectionFailures += 'Winget updates unavailable'
     }
 
-    # KEV collection - skipped silently when build/UBR missing; mark incomplete.
+    # KEV collection - deferred in -Mode Collect (-SkipKev); skipped with incomplete when build/UBR missing.
     $kevStatus = @()
     $kevError = $null
     $auditComplete = $true
-    if (-not $build -or [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -or $null -eq $build.UBR) {
+    if ($SkipKev) {
+        $kevStatus = @()
+    } elseif (-not $build -or [string]::IsNullOrWhiteSpace([string]$build.BuildNumber) -or $null -eq $build.UBR) {
         $kevError = 'KEV skipped: Windows build number or UBR unavailable'
         $collectionFailures += $kevError
         $auditComplete = $false
@@ -162,6 +175,8 @@ function Get-AuditData {
         Updates              = $updates
         CollectionFailures   = $collectionFailures
         ModuleVersion        = $moduleVersion
+        ExecutionContext     = $execCtx
+        KevSkipped           = [bool]$SkipKev
     }
 }
 
@@ -1124,7 +1139,9 @@ function New-AuditReport {
         HasCriticalFindings = ($CriticalIssues -gt 0 -or -not $Data.AuditComplete)
     }
 
-    $reportText | Out-File -FilePath $OutputPath -Encoding UTF8
+    if ($OutputPath -ne '-' -and $OutputPath -ine 'stdout') {
+        $reportText | Out-File -FilePath $OutputPath -Encoding UTF8
+    }
     return $reportText
 }
 

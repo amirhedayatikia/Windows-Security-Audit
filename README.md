@@ -64,6 +64,9 @@ powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -NonInteractive
 # Optional NVD API key for legacy KEV fallback (prefer $env:NVD_API_KEY so the key stays out of shell history)
 $env:NVD_API_KEY = "<your-nvd-api-key>"
 powershell.exe -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -NonInteractive -MaxNvdLookups 10 -NotApplicableMinAgeDays 45
+
+# Endpoint-only facts collection for SSH / MDM / GPO pipelines (win11-cve-audit-facts-v1 JSON on stdout)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File win11-cve-audit.ps1 -Mode Collect -Quiet -OutputPath - | ConvertFrom-Json
 ```
 
 ### Import as Module
@@ -122,7 +125,8 @@ Windows-Security-Audit/
 │   ├── 8.New-AuditReport.ps1
 │   ├── 9.Get-PendingWindowsUpdate.ps1
 │   ├── 10.Get-SupportLifecycleStatus.ps1
-│   └── 11.Get-ReleaseChannelStatus.ps1
+│   ├── 11.Get-ReleaseChannelStatus.ps1
+│   └── 12.ConvertTo-AuditFacts.ps1
 ├── .github/workflows/       # CI/CD validation
 ├── SECURITY.md
 └── README.md
@@ -200,7 +204,7 @@ See [SECURITY.md](SECURITY.md) for security best practices and vulnerability rep
 
 ## Tests
 
-Regression tests live under `tests/` (9 test files) and run under Pester 6.2.0 (`.\run-tests.ps1`):
+Regression tests live under `tests/` (10 test files) and run under Pester 6.2.0 (`.\run-tests.ps1`):
 
 | Test file | Covers |
 |-----------|--------|
@@ -213,6 +217,7 @@ Regression tests live under `tests/` (9 test files) and run under Pester 6.2.0 (
 | `tests/BuildInfo.Tests.ps1` | Windows build info, missing UBR, ARM64, channel detection |
 | `tests/PendingUpdate.Tests.ps1` | pending Windows Updates, reboot-pending, elevation handling |
 | `tests/Helpers.Tests.ps1` | `Compare-Version`, `Get-SupportLifecycleStatus`, `Get-AppCveStatus`, `Invoke-AuditRestMethod`, `Get-AuditModuleVersion` |
+| `tests/RemoteAudit.Tests.ps1` | Remote/fleet facts schema (`win11-cve-audit-facts-v1`), execution context (`SYSTEM`/Admin/Standard, 32-bit guard), inventory privacy modes |
 
 Run all tests with:
 
